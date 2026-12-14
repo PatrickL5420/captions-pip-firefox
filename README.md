@@ -28,9 +28,15 @@ In browsers that support Document Picture-in-Picture (Zen does), the panel has a
 button that opens a minimal always-on-top window containing only the captions. Move the
 mouse over it to reveal a settings gear. Esc closes the settings.
 
-Settings (in the gear panel and the toolbar popup): font (any installed font), size, weight,
-line spacing, max lines, alignment, text and background colours, text outline, automatically
-turn on CC, and hide captions on the video.
+Settings (in the gear panel and the toolbar popup):
+- **Font:** a dropdown that previews each installed font in its own typeface. Type in its search
+  box to filter, or enter the name of any other installed font.
+- **Text:** size, weight, line spacing, max lines, alignment, colours and outline.
+- **Animation:** how new lines and words appear (none, fade, blur, rise, pop, wipe), the
+  animation speed, and whether older lines smoothly scroll up when a new line arrives, as on YouTube.
+- **Behaviour:** automatically turn on CC, and hide captions on the video.
+
+Animations apply to the pop-out window. The fallback video Picture-in-Picture mode doesn't animate.
 
 The URL bar at the top of the pop-out window is the browser's own frame, so the add-on
 can't remove it. To hide it in Zen/Firefox, add this to `userChrome.css`. Note that it also

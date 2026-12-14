@@ -94,11 +94,7 @@
     if (btn.getAttribute("aria-pressed") === "false") btn.click();
   }
 
-  function fontStack() {
-    const f = settings.fontFamily.trim();
-    const quoted = /^[\w-]+$/.test(f) ? f : `"${f.replace(/"/g, "")}"`;
-    return `${quoted}, system-ui, sans-serif`;
-  }
+  function fontStack() { return cpipFontStack(settings.fontFamily); }
 
   // ---------- canvas rendering (native video PiP) ----------
   function canvasFontPx() { return Math.round(settings.fontSize * CANVAS_SCALE); }
@@ -268,8 +264,13 @@
     html, body { margin: 0; height: 100%; overflow: hidden; }
     body { display: flex; align-items: flex-end; box-sizing: border-box; padding: 8px 18px 12px;
            transition: background-color .2s; }
-    #cap { width: 100%; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-    #cap .status { opacity: .45; font: 15px system-ui, sans-serif; text-align: center; padding-bottom: 6px; }
+    #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+    #cap .line { flex: none; }
+    #cap .line.exit { position: absolute; left: 0; right: 0; pointer-events: none; }
+    #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
+    #cap .w { display: inline-block; }
+    #status { position: fixed; inset: 0; display: grid; place-items: center; opacity: .45;
+              font: 15px system-ui, sans-serif; pointer-events: none; }
 
     #gear { position: fixed; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border: 0;
             border-radius: 50%; background: rgba(40,40,46,.85); color: #eee; cursor: pointer;
@@ -305,11 +306,11 @@
     const style = d.createElement("style");
     style.textContent = PIP_CSS;
     d.head.appendChild(style);
-    d.body.innerHTML = `<div id="cap"></div>
+    d.body.innerHTML = `<div id="cap"></div><div id="status"></div>
       <button id="gear" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <div id="panel" hidden><header><span>Captions settings</span><button id="done" title="Close settings">×</button></header><div id="form"></div></div>`;
 
-    pip = { win, cap: d.getElementById("cap"), panel: d.getElementById("panel"), gear: d.getElementById("gear"), restoreSize: null, hideTimer: 0 };
+    pip = { win, cap: d.getElementById("cap"), status: d.getElementById("status"), lines: [], panel: d.getElementById("panel"), gear: d.getElementById("gear"), restoreSize: null, hideTimer: 0 };
 
     // The gear only shows while the mouse is over the window.
     const showUi = () => {
@@ -365,6 +366,7 @@
     const { body } = pip.win.document;
     const s = settings;
     body.style.background = s.bgColor;
+    pip.status.style.color = s.textColor;
     Object.assign(pip.cap.style, {
       color: s.textColor,
       fontFamily: fontStack(),
@@ -380,12 +382,115 @@
     lastKey = "";
   }
 
-  function renderPip(lines, status) {
+  const EASE = "cubic-bezier(.2, .7, .2, 1)";
+  const APPEAR = {
+    fade: [{ opacity: 0 }, { opacity: 1 }],
+    blur: [{ opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0)" }],
+    rise: [{ opacity: 0, transform: "translateY(.45em)" }, { opacity: 1, transform: "none" }],
+    pop: [{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }],
+    wipe: [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
+  };
+
+  function appearAnim() {
+    return settings.animMs > 0 && APPEAR[settings.appearAnim] ? APPEAR[settings.appearAnim] : null;
+  }
+
+  // Add newly spoken words to a line that is still growing (auto-generated captions).
+  function appendWords(line, suffix) {
     const d = pip.win.document;
-    const nodes = lines.length
-      ? lines.map((l) => { const el = d.createElement("div"); el.textContent = l; return el; })
-      : [Object.assign(d.createElement("div"), { className: "status", textContent: status })];
-    pip.cap.replaceChildren(...nodes);
+    const kf = appearAnim();
+    for (const tok of suffix.split(/(\s+)/)) {
+      if (!tok) continue;
+      if (/^\s+$/.test(tok)) { line.inner.appendChild(d.createTextNode(tok)); continue; }
+      const w = d.createElement("span");
+      w.className = "w";
+      w.textContent = tok;
+      line.inner.appendChild(w);
+      if (kf) w.animate(kf, { duration: settings.animMs, easing: EASE, fill: "backwards" });
+    }
+  }
+
+  // Updates the caption lines in place: lines that stay keep their element,
+  // so they can slide smoothly when new lines push them up.
+  function renderPip(texts, status) {
+    const d = pip.win.document;
+    const ms = settings.animMs;
+    const smooth = settings.smoothScroll && ms > 0;
+    pip.status.textContent = texts.length ? "" : status;
+
+    const old = pip.lines;
+    const capTop = pip.cap.getBoundingClientRect().top;
+    const firstTop = new Map(old.map((l) => [l, l.el.getBoundingClientRect().top]));
+
+    // Match each new line to an on-screen line it continues (same text, or more words).
+    const next = [];
+    const kept = new Set();
+    let j = 0;
+    for (const text of texts) {
+      let match = null;
+      for (let k = j; k < old.length; k++) {
+        if (text.startsWith(old[k].text)) { match = old[k]; j = k + 1; break; }
+      }
+      if (match) {
+        if (text.length > match.text.length) appendWords(match, text.slice(match.text.length));
+        match.text = text;
+        kept.add(match);
+        next.push(match);
+      } else {
+        const el = d.createElement("div");
+        el.className = "line";
+        const inner = d.createElement("span");
+        inner.className = "inner";
+        inner.textContent = text;
+        el.appendChild(inner);
+        next.push({ el, inner, text, isNew: true });
+      }
+    }
+
+    // Take leaving lines out of the flow (they fade out on top of the layout).
+    const leaving = old.filter((l) => !kept.has(l)).map((l) => ({ l, top: firstTop.get(l) - capTop }));
+    for (const { l } of leaving) l.el.remove();
+
+    // Insert new lines without moving the kept ones (moving would restart their animations).
+    let cursor = pip.cap.firstChild;
+    const skipExits = () => { while (cursor && cursor.classList.contains("exit")) cursor = cursor.nextSibling; };
+    for (const l of next) {
+      skipExits();
+      if (l.el === cursor) cursor = cursor.nextSibling;
+      else pip.cap.insertBefore(l.el, cursor);
+    }
+
+    // Slide kept lines from where they were to where they are now.
+    let shift = 0;
+    for (const l of next) {
+      if (l.isNew) continue;
+      l.scroll?.cancel();
+      l.scroll = null;
+      const dy = firstTop.get(l) - l.el.getBoundingClientRect().top;
+      if (Math.abs(dy) < 0.5) continue;
+      if (!shift) shift = dy;
+      if (smooth) l.scroll = l.el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: ms, easing: EASE });
+    }
+
+    for (const { l, top } of leaving) {
+      if (ms <= 0) continue;
+      l.scroll?.cancel();
+      l.el.classList.add("exit");
+      l.el.style.top = top + "px";
+      pip.cap.appendChild(l.el);
+      const a = l.el.animate(
+        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${smooth ? -shift : 0}px)` }],
+        { duration: ms, easing: EASE, fill: "forwards" });
+      a.onfinish = () => l.el.remove();
+    }
+
+    const kf = appearAnim();
+    for (const l of next) {
+      if (!l.isNew) continue;
+      delete l.isNew;
+      if (kf) l.inner.animate(kf, { duration: ms, easing: EASE, fill: "backwards" });
+    }
+    pip.lines = next;
   }
 
   // YouTube is a single-page app: repaint when the video changes.
