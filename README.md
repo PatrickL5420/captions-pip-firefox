@@ -20,8 +20,26 @@ Shows only a YouTube video's captions in an always-on-top Picture-in-Picture win
 3. Hover the caption panel and click Firefox's PiP button, or right-click it and choose
    *Watch in Picture-in-Picture* (Shift+right-click if the menu doesn't appear).
 
-Temporary add-ons are removed when Firefox restarts. To install it permanently, sign it on
-addons.mozilla.org (listed, or unlisted with `web-ext sign`).
+Temporary add-ons are removed when Firefox restarts, along with their saved settings.
+Install a signed copy to keep it (see below).
+
+## Signing (permanent install)
+Firefox and Zen only permanently install add-ons signed by Mozilla. This repo signs it as an
+**unlisted** add-on: Mozilla signs it, but it isn't published on the add-ons site.
+
+One-time setup:
+1. Sign in at https://addons.mozilla.org/developers/addon/api/key/ and generate API credentials.
+2. In this GitHub repo, go to **Settings → Secrets and variables → Actions** and add two
+   repository secrets: `AMO_JWT_ISSUER` (the JWT issuer) and `AMO_JWT_SECRET` (the JWT secret).
+
+Each release:
+1. Raise `"version"` in `manifest.json` (Mozilla never signs the same version twice).
+2. Go to **Actions → Sign add-on → Run workflow**.
+3. When it finishes (usually a few minutes), download the `signed-xpi` artifact, unzip it,
+   and drag the `.xpi` file into a Zen/Firefox window to install it.
+
+Settings are saved in the add-on and mirrored to Firefox Sync storage, so they survive updates
+and reinstalls.
 
 ## The pop-out window
 In browsers that support Document Picture-in-Picture (Zen does), the panel has a **Pop out**

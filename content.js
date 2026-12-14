@@ -21,7 +21,7 @@
   let pip = null; // { win, cap, panel, ... } for the Document PiP window
 
   // ---------- settings ----------
-  browser.storage.local.get(CPIP_DEFAULTS).then((s) => { settings = s; applySettings(); });
+  cpipSettingsStore.load().then((s) => { settings = s; applySettings(); });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     for (const [k, v] of Object.entries(changes)) if (k in CPIP_DEFAULTS) settings[k] = v.newValue ?? CPIP_DEFAULTS[k];
@@ -29,8 +29,8 @@
   });
 
   function saveSetting(key, value) {
-    if (key === null) return browser.storage.local.set(CPIP_DEFAULTS).then(() => pip && rebuildPipForm());
-    return browser.storage.local.set({ [key]: value });
+    if (key === null) return cpipSettingsStore.reset().then(() => pip && rebuildPipForm());
+    return cpipSettingsStore.save({ [key]: value });
   }
 
   function applySettings() {

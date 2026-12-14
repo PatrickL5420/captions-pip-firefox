@@ -7,13 +7,13 @@ style.textContent = CPIP_FORM_CSS;
 document.head.appendChild(style);
 
 async function renderForm() {
-  const values = await browser.storage.local.get(CPIP_DEFAULTS);
+  const values = await cpipSettingsStore.load();
   holder.replaceChildren(cpipBuildSettingsForm(document, values, async (key, value) => {
     if (key === null) {
-      await browser.storage.local.set(CPIP_DEFAULTS);
+      await cpipSettingsStore.reset();
       renderForm();
     } else {
-      browser.storage.local.set({ [key]: value });
+      cpipSettingsStore.save({ [key]: value });
     }
   }));
 }
