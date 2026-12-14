@@ -24,19 +24,18 @@ Temporary add-ons are removed when Firefox restarts, along with their saved sett
 Install a signed copy to keep it (see below).
 
 ## Signing (permanent install)
-Firefox and Zen only permanently install add-ons signed by Mozilla. This repo signs it as an
-**unlisted** add-on: Mozilla signs it, but it isn't published on the add-ons site.
+Firefox and Zen only permanently install add-ons signed by Mozilla. Sign it as **unlisted**:
+Mozilla signs it, but it isn't published on the add-ons site.
 
-One-time setup:
-1. Sign in at https://addons.mozilla.org/developers/addon/api/key/ and generate API credentials.
-2. In this GitHub repo, go to **Settings → Secrets and variables → Actions** and add two
-   repository secrets: `AMO_JWT_ISSUER` (the JWT issuer) and `AMO_JWT_SECRET` (the JWT secret).
+1. Build the upload ZIP in this folder: `npx web-ext build --ignore-files README.md`
+   (it appears in `web-ext-artifacts/`).
+2. Go to https://addons.mozilla.org/developers/addon/submit/distribution, sign in, choose
+   **On your own**, and upload the ZIP.
+3. When it's signed (usually a few minutes), download the `.xpi` from the add-on's page in the
+   Developer Hub and drag it onto a Zen/Firefox window to install it.
 
-Each release:
-1. Raise `"version"` in `manifest.json` (Mozilla never signs the same version twice).
-2. Go to **Actions → Sign add-on → Run workflow**.
-3. When it finishes (usually a few minutes), download the `signed-xpi` artifact, unzip it,
-   and drag the `.xpi` file into a Zen/Firefox window to install it.
+For updates, raise `"version"` in `manifest.json` (Mozilla never signs the same version twice),
+build again, and upload it as a new version of the same add-on in the Developer Hub.
 
 Settings are saved in the add-on's local storage on your computer. They're kept when you
 update the signed add-on, and removed if you uninstall it.
