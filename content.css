@@ -1,0 +1,50 @@
+html.cpip-hide-page .ytp-caption-window-container {
+  opacity: 0 !important;
+}
+
+#cpip-dock {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  width: 420px;
+  z-index: 2147483647;
+  background: #1f1f23;
+  color: #eee;
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+  font: 13px/1.4 system-ui, sans-serif;
+  overflow: hidden;
+}
+#cpip-dock .cpip-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px 6px 12px;
+  cursor: move;
+  user-select: none;
+}
+#cpip-dock .cpip-title { flex: 1; font-weight: 600; }
+#cpip-dock .cpip-btn {
+  background: #34343a;
+  color: #eee;
+  border: 0;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font: inherit;
+  cursor: pointer;
+}
+#cpip-dock .cpip-btn:hover { background: #4a4a52; }
+#cpip-dock .cpip-hint { padding: 0 12px 8px; color: #bbb; }
+#cpip-dock .cpip-video { display: block; width: 100%; background: #000; }
+#cpip-dock .cpip-status {
+  padding: 6px 12px;
+  color: #999;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Shrunk, but still rendered so the Picture-in-Picture window keeps updating. */
+#cpip-dock.cpip-min { width: 220px; }
+#cpip-dock.cpip-min .cpip-hint,
+#cpip-dock.cpip-min .cpip-status { display: none; }
