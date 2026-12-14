@@ -90,7 +90,45 @@ const Captions = (() => {
       .filter(Boolean);
   }
 
-  return { parse, linesAt };
+  // Fast lookup for playback: the visible text only changes at an event start,
+  // an event end, or when a word appears. Between those moments the previous
+  // result (the same array object) is returned without searching again.
+  function timeline(events) {
+    const starts = events.map((e) => e.start);
+    const maxDur = events.reduce((m, e) => Math.max(m, e.end - e.start), 0);
+    const pts = new Set([0]);
+    for (const e of events) {
+      pts.add(e.start);
+      pts.add(e.end);
+      for (const g of e.segs) pts.add(e.start + g.t);
+    }
+    const points = Float64Array.from(pts).sort();
+
+    // First index whose value is > t.
+    const upper = (arr, t) => {
+      let lo = 0, hi = arr.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (arr[mid] <= t) lo = mid + 1; else hi = mid; }
+      return lo;
+    };
+
+    let lo = Infinity, hi = -Infinity, cached = [];
+    return {
+      at(t) {
+        if (t >= lo && t < hi) return cached;
+        const i = upper(points, t);
+        lo = i > 0 ? points[i - 1] : -Infinity;
+        hi = i < points.length ? points[i] : Infinity;
+        // Only events starting within maxDur before t can still be showing.
+        const end = upper(starts, t);
+        let begin = end;
+        while (begin > 0 && starts[begin - 1] > t - maxDur - 1) begin--;
+        cached = linesAt(events.slice(begin, end), t);
+        return cached;
+      },
+    };
+  }
+
+  return { parse, linesAt, timeline };
 })();
 
 if (typeof module !== "undefined") module.exports = Captions;

@@ -16,8 +16,15 @@
 
   let dock = null, canvas = null, ctx = null, outVideo = null, statusEl = null;
   let timer = null;
-  let lastKey = "";
-  let lastPaint = 0;
+  let dirty = true;          // force the next tick to re-render
+  let lastShown = null, lastStatus = null;
+  let lastPaint = 0, lastHousekeeping = 0, lastDomRead = 0, domLines = [];
+  let videoEl = null;
+  const idCache = { href: null, id: null };
+
+  // Lines whose caption has ended, kept so the window stays filled up to
+  // "Max lines" instead of emptying between captions.
+  const history = { lines: [], active: [], shown: [], vid: null, t: 0 };
   let pip = null; // { win, cap, panel, ... } for the Document PiP window
 
   // ---------- settings ----------
@@ -37,7 +44,7 @@
     document.documentElement.classList.toggle("cpip-hide-page", !!(dock && settings.hideOnPage));
     if (canvas) sizeCanvas();
     if (pip) stylePip();
-    lastKey = "";
+    dirty = true;
   }
 
   // ---------- caption tracks ----------
@@ -47,8 +54,8 @@
       const events = Captions.parse(track.body);
       if (!events.length) return;
       const label = (track.tlang ? `${track.lang}→${track.tlang}` : track.lang || "") + (track.kind === "asr" ? " (auto)" : "");
-      tracks.set(track.videoId, { events, label });
-      lastKey = "";
+      tracks.set(track.videoId, { events, timeline: Captions.timeline(events), label });
+      dirty = true;
     } catch (e) {
       console.warn("[Captions PiP] could not parse caption track", e);
     }
@@ -63,16 +70,71 @@
   });
 
   function currentVideoId() {
+    if (location.href === idCache.href) return idCache.id;
     const u = new URL(location.href);
-    if (u.searchParams.get("v")) return u.searchParams.get("v");
     const m = u.pathname.match(/^\/(?:shorts|live|embed)\/([\w-]{6,})/);
-    return m ? m[1] : null;
+    idCache.href = location.href;
+    idCache.id = u.searchParams.get("v") || (m ? m[1] : null);
+    return idCache.id;
+  }
+
+  // The video's own events keep firing at full rate even when Firefox slows
+  // down timers in a background tab, so they also drive updates.
+  const VIDEO_EVENTS = ["timeupdate", "seeking", "seeked", "play", "pause", "ratechange"];
+  const onVideoEvent = (e) => {
+    if (e.type === "seeking") clearHistory();
+    tick();
+  };
+
+  function bindVideo() {
+    const v = document.querySelector("#movie_player video.html5-main-video") ||
+      document.querySelector("video.html5-main-video") ||
+      document.querySelector("#movie_player video");
+    if (v === videoEl) return;
+    unbindVideo();
+    videoEl = v;
+    if (dock) for (const e of VIDEO_EVENTS) videoEl?.addEventListener(e, onVideoEvent);
+  }
+
+  function unbindVideo() {
+    for (const e of VIDEO_EVENTS) videoEl?.removeEventListener(e, onVideoEvent);
+    videoEl = null;
   }
 
   function playerVideo() {
-    return document.querySelector("#movie_player video.html5-main-video") ||
-      document.querySelector("video.html5-main-video") ||
-      document.querySelector("#movie_player video");
+    if (!videoEl || !videoEl.isConnected) bindVideo();
+    return videoEl;
+  }
+
+  function clearHistory() {
+    history.lines = [];
+    history.active = [];
+    history.shown = [];
+    dirty = true;
+  }
+
+  // Combines finished lines with the ones currently showing. Returns the same
+  // array object until something changes, so unchanged frames cost nothing.
+  function withHistory(active, vid, tMs) {
+    if (!settings.keepHistory) return active;
+    // A new video, or a jump in time (seek, chapter skip), starts over.
+    if (vid !== history.vid || tMs < history.t - 750 || tMs > history.t + 8000) {
+      clearHistory();
+      history.vid = vid;
+    }
+    history.t = tMs;
+    if (active === history.active && !dirty) return history.shown;
+
+    // Lines that were showing and aren't continued by a current line have finished.
+    for (const old of history.active) {
+      if (!active.some((l) => l.startsWith(old))) history.lines.push(old);
+    }
+    history.lines = history.lines.slice(-settings.maxLines);
+    history.active = active;
+    // Don't repeat a finished line if it is also among the current lines.
+    const past = history.lines.filter((l) => !active.includes(l));
+    history.shown = [...past, ...active].slice(-(settings.maxLines + 1));
+    return history.shown;
   }
 
   // What YouTube is drawing on screen right now (fallback when we have no track).
@@ -155,33 +217,63 @@
     });
   }
 
+  // Called up to once per frame, so the common path does almost nothing:
+  // the timeline returns the same array until the visible text changes.
   function tick() {
+    if (!dock) return;
+    const now = performance.now();
     const vid = currentVideoId();
-    maybeEnableCC(vid);
+    const housekeeping = now - lastHousekeeping > 500;
+    if (housekeeping) {
+      lastHousekeeping = now;
+      bindVideo();
+      maybeEnableCC(vid);
+    }
     const video = playerVideo();
     const track = vid && tracks.get(vid);
+    const tMs = video ? video.currentTime * 1000 : 0;
 
-    let lines = [], status = "", source = "";
+    let active, status = "", source;
     if (track && video) {
-      lines = Captions.linesAt(track.events, video.currentTime * 1000);
+      active = track.timeline.at(tMs);
       source = `YouTube captions: ${track.label}`;
     } else {
-      lines = domCaptionLines();
-      source = lines.length ? "Reading on-screen captions" : "";
-      if (!lines.length) status = vid ? "Waiting for captions: turn on CC in the player" : "Open a YouTube video";
+      if (now - lastDomRead > 200) { // reading YouTube's caption DOM is slower; limit it
+        lastDomRead = now;
+        const read = domCaptionLines();
+        if (read.join("\n") !== domLines.join("\n")) domLines = read;
+      }
+      active = domLines;
+      source = active.length ? "Reading on-screen captions" : "";
     }
+    const lines = withHistory(active, vid, tMs);
+    if (!lines.length && !source) status = vid ? "Waiting for captions: turn on CC in the player" : "Open a YouTube video";
 
-    if (statusEl) statusEl.textContent = source || status;
-    if (pip && video) pip.controls.classList.toggle("paused", video.paused);
-    const key = lines.join("\n") + "|" + status;
-    const now = performance.now();
-    // Repaint when the text changes, and at least every 500 ms so the stream stays live.
-    if (key !== lastKey || now - lastPaint > 500) {
-      if (key !== lastKey && pip) renderPip(lines, status);
+    const changed = dirty || lines !== lastShown || status !== lastStatus;
+    if (changed || housekeeping) {
+      if (statusEl) statusEl.textContent = source || status;
+      if (pip && video) pip.controls.classList.toggle("paused", video.paused);
+    }
+    if (changed) {
+      dirty = false;
+      lastShown = lines;
+      lastStatus = status;
+      if (pip) renderPip(lines, status);
+    }
+    // The canvas is only needed for the native video PiP mode. Repaint it on
+    // changes, and once a second so its video stream stays live.
+    if (!pip && (changed || now - lastPaint > 1000)) {
       paint(lines, status);
-      lastKey = key;
       lastPaint = now;
     }
+  }
+
+  // While the pop-out window is open it drives updates with its own frames.
+  // It is a visible window, so it isn't slowed down like a background tab.
+  function pipLoop() {
+    if (!pip) return;
+    try { tick(); } catch (e) { console.warn("[Captions PiP]", e); }
+    pip.win.requestAnimationFrame(pipLoop);
   }
 
   // ---------- the dock on the YouTube page ----------
@@ -219,14 +311,16 @@
     dock.addEventListener("click", onDockClick);
     makeDraggable(dock, dock.querySelector(".cpip-bar"));
 
-    lastKey = "";
-    timer = setInterval(tick, 100);
+    dirty = true;
+    bindVideo();
+    timer = setInterval(tick, 250); // backup; the video events and pop-out window do most of the work
     applySettings();
   }
 
   function closeDock() {
     clearInterval(timer);
     timer = null;
+    unbindVideo();
     if (pip) pip.win.close();
     outVideo?.srcObject?.getTracks().forEach((t) => t.stop());
     dock?.remove();
@@ -357,10 +451,12 @@
     stylePip();
     win.addEventListener("pagehide", () => {
       pip = null;
+      dirty = true;
       dock?.classList.remove("cpip-min");
     });
     dock?.classList.add("cpip-min");
-    lastKey = "";
+    dirty = true;
+    pipLoop();
   }
 
   // Playback controls act on YouTube's own <video>, so the player UI stays in sync.
@@ -374,7 +470,7 @@
       const end = Number.isFinite(v.duration) ? v.duration : Infinity;
       v.currentTime = Math.min(end, Math.max(0, v.currentTime + (ctl === "back" ? -5 : 5)));
     }
-    lastKey = "";
+    dirty = true;
   }
 
   function rebuildPipForm() {
@@ -419,13 +515,14 @@
         ? "0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, -1px -1px 2px #000"
         : "none",
     });
-    lastKey = "";
+    dirty = true;
   }
 
   const EASE = "cubic-bezier(.2, .7, .2, 1)";
   const APPEAR = {
     fade: [{ opacity: 0 }, { opacity: 1 }],
     blur: [{ opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0)" }],
+    blurrise: [{ opacity: 0, filter: "blur(10px)", transform: "translateY(.45em)" }, { opacity: 1, filter: "blur(0)", transform: "none" }],
     rise: [{ opacity: 0, transform: "translateY(.45em)" }, { opacity: 1, transform: "none" }],
     pop: [{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }],
     wipe: [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }],
@@ -534,5 +631,5 @@
   }
 
   // YouTube is a single-page app: repaint when the video changes.
-  document.addEventListener("yt-navigate-finish", () => { lastKey = ""; });
+  document.addEventListener("yt-navigate-finish", () => { dirty = true; });
 })();

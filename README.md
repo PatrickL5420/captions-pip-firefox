@@ -51,8 +51,10 @@ Settings (in the gear panel and the toolbar popup):
 - **Font:** a dropdown that previews each installed font in its own typeface. Type in its search
   box to filter, or enter the name of any other installed font.
 - **Text:** size, weight, line spacing, max lines, alignment, colours and outline.
-- **Animation:** how new lines and words appear (none, fade, blur, rise, pop, wipe), the
-  animation speed, and whether older lines smoothly scroll up when a new line arrives, as on YouTube.
+- **Animation:** how new lines and words appear (none, fade, blur, rise, blur + rise, pop, wipe),
+  the animation speed, and whether older lines smoothly scroll up when a new line arrives, as on YouTube.
+- **Keep previous lines on screen:** finished lines stay visible (up to "Max lines") instead of
+  disappearing between captions. They're cleared when you seek or change video.
 - **Behaviour:** automatically turn on CC, and hide captions on the video.
 
 Animations apply to the pop-out window. The fallback video Picture-in-Picture mode doesn't animate.

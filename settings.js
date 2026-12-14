@@ -14,6 +14,7 @@ const CPIP_DEFAULTS = {
   appearAnim: "fade",
   animMs: 250,
   smoothScroll: true,
+  keepHistory: true,
   autoEnableCC: true,
   hideOnPage: false,
 };
@@ -49,6 +50,7 @@ const CPIP_ANIMS = [
   ["fade", "Fade"],
   ["blur", "Blur"],
   ["rise", "Rise"],
+  ["blurrise", "Blur + rise"],
   ["pop", "Pop"],
   ["wipe", "Wipe"],
 ];
@@ -66,6 +68,7 @@ const CPIP_FIELDS = [
   { key: "appearAnim", label: "Appear", type: "select", options: CPIP_ANIMS },
   { key: "animMs", label: "Anim. speed", type: "range", min: 0, max: 800, step: 10, unit: "ms" },
   { key: "smoothScroll", label: "Smoothly scroll lines up", type: "checkbox" },
+  { key: "keepHistory", label: "Keep previous lines on screen", type: "checkbox" },
   { key: "autoEnableCC", label: "Turn on CC automatically", type: "checkbox" },
   { key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
 ];
