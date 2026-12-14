@@ -172,6 +172,7 @@
     }
 
     if (statusEl) statusEl.textContent = source || status;
+    if (pip && video) pip.controls.classList.toggle("paused", video.paused);
     const key = lines.join("\n") + "|" + status;
     const now = performance.now();
     // Repaint when the text changes, and at least every 500 ms so the stream stays live.
@@ -277,7 +278,17 @@
             display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
     #gear svg { width: 17px; height: 17px; }
     #gear:hover { background: rgba(70,70,78,.95); }
-    body.ui #gear { opacity: 1; }
+    body.ui #gear, body.ui #controls { opacity: 1; pointer-events: auto; }
+
+    #controls { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
+                padding: 3px; border-radius: 999px; background: rgba(40,40,46,.85);
+                opacity: 0; pointer-events: none; transition: opacity .25s; }
+    #controls button { width: 34px; height: 30px; padding: 0; border: 0; border-radius: 999px; background: none;
+                       color: #eee; cursor: pointer; display: grid; place-items: center; }
+    #controls button:hover { background: rgba(255,255,255,.14); }
+    #controls svg { width: 19px; height: 19px; }
+    #controls .play-icon, #controls.paused .pause-icon { display: none; }
+    #controls.paused .play-icon { display: block; }
     body:not(.ui) { cursor: none; }
 
     #panel { position: fixed; inset: 0; background: #1f1f23f5; color: #eee; color-scheme: dark;
@@ -307,6 +318,11 @@
     style.textContent = PIP_CSS;
     d.head.appendChild(style);
     d.body.innerHTML = `<div id="cap"></div><div id="status"></div>
+      <div id="controls">
+        <button data-ctl="back" title="Back 5 seconds (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
+        <button data-ctl="play" title="Play / pause (Space)"><svg class="pause-icon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg class="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
+        <button data-ctl="fwd" title="Forward 5 seconds (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
+      </div>
       <button id="gear" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <div id="panel" hidden><header><span>Captions settings</span><button id="done" title="Close settings">×</button></header><div id="form"></div></div>`;
 
@@ -317,7 +333,7 @@
       d.body.classList.add("ui");
       clearTimeout(pip.hideTimer);
       pip.hideTimer = setTimeout(() => {
-        if (pip && pip.panel.hidden && !pip.gear.matches(":hover")) d.body.classList.remove("ui");
+        if (pip && pip.panel.hidden && !d.querySelector("#gear:hover, #controls:hover")) d.body.classList.remove("ui");
       }, 1800);
     };
     d.addEventListener("mousemove", showUi);
@@ -325,7 +341,17 @@
 
     pip.gear.addEventListener("click", () => openPanel());
     d.getElementById("done").addEventListener("click", () => closePanel());
-    d.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+    pip.controls = d.getElementById("controls");
+    pip.controls.addEventListener("click", (e) => {
+      const ctl = e.target.closest("[data-ctl]")?.dataset.ctl;
+      if (ctl) control(ctl);
+    });
+    d.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { closePanel(); return; }
+      if (!pip.panel.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+      const ctl = { " ": "play", k: "play", ArrowLeft: "back", j: "back", ArrowRight: "fwd", l: "fwd" }[e.key];
+      if (ctl) { e.preventDefault(); control(ctl); }
+    });
 
     rebuildPipForm();
     stylePip();
@@ -334,6 +360,20 @@
       dock?.classList.remove("cpip-min");
     });
     dock?.classList.add("cpip-min");
+    lastKey = "";
+  }
+
+  // Playback controls act on YouTube's own <video>, so the player UI stays in sync.
+  function control(ctl) {
+    const v = playerVideo();
+    if (!v) return;
+    if (ctl === "play") {
+      if (v.paused) v.play().catch(() => {}); else v.pause();
+      pip?.controls.classList.toggle("paused", v.paused);
+    } else {
+      const end = Number.isFinite(v.duration) ? v.duration : Infinity;
+      v.currentTime = Math.min(end, Math.max(0, v.currentTime + (ctl === "back" ? -5 : 5)));
+    }
     lastKey = "";
   }
 

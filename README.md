@@ -26,7 +26,9 @@ addons.mozilla.org (listed, or unlisted with `web-ext sign`).
 ## The pop-out window
 In browsers that support Document Picture-in-Picture (Zen does), the panel has a **Pop out**
 button that opens a minimal always-on-top window containing only the captions. Move the
-mouse over it to reveal a settings gear. Esc closes the settings.
+mouse over it to reveal a settings gear and playback controls (back 5 s, play/pause,
+forward 5 s). With the window focused, you can also use Space or K to play/pause and
+← → (or J / L) to jump 5 seconds. Esc closes the settings.
 
 Settings (in the gear panel and the toolbar popup):
 - **Font:** a dropdown that previews each installed font in its own typeface. Type in its search
