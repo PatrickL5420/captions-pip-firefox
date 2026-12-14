@@ -38,8 +38,8 @@ Each release:
 3. When it finishes (usually a few minutes), download the `signed-xpi` artifact, unzip it,
    and drag the `.xpi` file into a Zen/Firefox window to install it.
 
-Settings are saved in the add-on and mirrored to Firefox Sync storage, so they survive updates
-and reinstalls.
+Settings are saved in the add-on's local storage on your computer. They're kept when you
+update the signed add-on, and removed if you uninstall it.
 
 ## The pop-out window
 In browsers that support Document Picture-in-Picture (Zen does), the panel has a **Pop out**

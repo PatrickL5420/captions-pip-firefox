@@ -70,37 +70,13 @@ const CPIP_FIELDS = [
   { key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
 ];
 
-// Settings are saved in storage.local (instant, drives live updates) and mirrored
-// to storage.sync, so they survive a reinstall and follow Firefox Sync.
-const cpipSettingsStore = (() => {
-  const pick = (o) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => k in CPIP_DEFAULTS));
-  let pending = {};
-  let timer = 0;
-  const flushSync = () => {
-    const data = pending;
-    pending = {};
-    try { browser.storage.sync.set(data).catch(() => {}); } catch {}
-  };
-  return {
-    async load() {
-      const local = pick(await browser.storage.local.get(null));
-      if (Object.keys(local).length) return { ...CPIP_DEFAULTS, ...local };
-      // Nothing saved locally (fresh install): restore from sync if available.
-      let synced = {};
-      try { synced = pick(await browser.storage.sync.get(null)); } catch {}
-      if (Object.keys(synced).length) await browser.storage.local.set(synced);
-      return { ...CPIP_DEFAULTS, ...synced };
-    },
-    save(obj) {
-      const data = pick(obj);
-      Object.assign(pending, data);
-      clearTimeout(timer);
-      timer = setTimeout(flushSync, 400); // sliders fire many changes; batch the sync writes
-      return browser.storage.local.set(data);
-    },
-    reset() { return this.save(CPIP_DEFAULTS); },
-  };
-})();
+// Settings are saved in the add-on's local storage (on this computer only).
+const cpipSettingsStore = {
+  pick(o) { return Object.fromEntries(Object.entries(o || {}).filter(([k]) => k in CPIP_DEFAULTS)); },
+  async load() { return { ...CPIP_DEFAULTS, ...this.pick(await browser.storage.local.get(null)) }; },
+  save(obj) { return browser.storage.local.set(this.pick(obj)); },
+  reset() { return this.save(CPIP_DEFAULTS); },
+};
 
 function cpipFontStack(name) {
   const f = String(name || "system-ui").trim();
