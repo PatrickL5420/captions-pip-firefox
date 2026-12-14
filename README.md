@@ -23,5 +23,19 @@ Shows only a YouTube video's captions in an always-on-top Picture-in-Picture win
 Temporary add-ons are removed when Firefox restarts. To install it permanently, sign it on
 addons.mozilla.org (listed, or unlisted with `web-ext sign`).
 
-## Settings (toolbar popup)
-Font size, max lines, colours, automatically turn on CC, and hide captions on the video.
+## The pop-out window
+In browsers that support Document Picture-in-Picture (Zen does), the panel has a **Pop out**
+button that opens a minimal always-on-top window containing only the captions. Move the
+mouse over it to reveal a settings gear. Esc closes the settings.
+
+Settings (in the gear panel and the toolbar popup): font (any installed font), size, weight,
+line spacing, max lines, alignment, text and background colours, text outline, automatically
+turn on CC, and hide captions on the video.
+
+The URL bar at the top of the pop-out window is the browser's own frame, so the add-on
+can't remove it. To hide it in Zen/Firefox, add this to `userChrome.css`. Note that it also
+hides the URL bar in every other popup window, such as sign-in popups:
+
+```css
+:root[chromehidden~="toolbar"] #nav-bar { visibility: collapse !important; }
+```

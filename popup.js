@@ -1,27 +1,23 @@
-const DEFAULTS = {
-  fontSize: 56,
-  maxLines: 3,
-  textColor: "#ffffff",
-  bgColor: "#000000",
-  autoEnableCC: true,
-  hideOnPage: false,
-};
-
 const toggle = document.getElementById("toggle");
 const note = document.getElementById("note");
+const holder = document.getElementById("settings");
 
-browser.storage.local.get(DEFAULTS).then((s) => {
-  for (const [k, v] of Object.entries(s)) {
-    const el = document.getElementById(k);
-    if (el.type === "checkbox") el.checked = v;
-    else el.value = v;
-    el.addEventListener("change", () => {
-      let val = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value;
-      if (el.type === "number") val = Math.min(+el.max, Math.max(+el.min, val || DEFAULTS[k]));
-      browser.storage.local.set({ [k]: val });
-    });
-  }
-});
+const style = document.createElement("style");
+style.textContent = CPIP_FORM_CSS;
+document.head.appendChild(style);
+
+async function renderForm() {
+  const values = await browser.storage.local.get(CPIP_DEFAULTS);
+  holder.replaceChildren(cpipBuildSettingsForm(document, values, async (key, value) => {
+    if (key === null) {
+      await browser.storage.local.set(CPIP_DEFAULTS);
+      renderForm();
+    } else {
+      browser.storage.local.set({ [key]: value });
+    }
+  }));
+}
+renderForm();
 
 async function activeTab() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });

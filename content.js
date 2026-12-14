@@ -1,20 +1,16 @@
-// Runs on youtube.com. Paints the current caption onto a canvas, streams that
-// canvas into a <video> in a small floating dock, and lets Firefox's native
-// Picture-in-Picture pop that video out as an always-on-top window.
+// Runs on youtube.com. Shows the current caption in a floating window.
+// - If the browser supports Document Picture-in-Picture (Zen, Chrome-likes),
+//   the "Pop out" button opens a minimal always-on-top window with a
+//   hover-to-reveal settings gear.
+// - Otherwise the captions are painted onto a canvas that is streamed into a
+//   <video>, which the browser's native video Picture-in-Picture can pop out.
 
 (() => {
-  const DEFAULTS = {
-    fontSize: 56,
-    maxLines: 3,
-    textColor: "#ffffff",
-    bgColor: "#000000",
-    autoEnableCC: true,
-    hideOnPage: false,
-  };
   const CANVAS_W = 1280;
+  const CANVAS_SCALE = 1.4; // canvas px per setting px (the PiP window scales it down)
   const PAD = 28;
 
-  let settings = { ...DEFAULTS };
+  let settings = { ...CPIP_DEFAULTS };
   const tracks = new Map(); // videoId -> { events, label }
   const ccClickedFor = new Set();
 
@@ -22,19 +18,26 @@
   let timer = null;
   let lastKey = "";
   let lastPaint = 0;
-  let docPip = null; // Document PiP window, if the browser supports it
+  let pip = null; // { win, cap, panel, ... } for the Document PiP window
 
   // ---------- settings ----------
-  browser.storage.local.get(DEFAULTS).then((s) => { settings = s; applySettings(); });
+  browser.storage.local.get(CPIP_DEFAULTS).then((s) => { settings = s; applySettings(); });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    for (const [k, v] of Object.entries(changes)) if (k in DEFAULTS) settings[k] = v.newValue;
+    for (const [k, v] of Object.entries(changes)) if (k in CPIP_DEFAULTS) settings[k] = v.newValue ?? CPIP_DEFAULTS[k];
     applySettings();
   });
 
+  function saveSetting(key, value) {
+    if (key === null) return browser.storage.local.set(CPIP_DEFAULTS).then(() => pip && rebuildPipForm());
+    return browser.storage.local.set({ [key]: value });
+  }
+
   function applySettings() {
     document.documentElement.classList.toggle("cpip-hide-page", !!(dock && settings.hideOnPage));
-    if (canvas) { sizeCanvas(); lastKey = ""; }
+    if (canvas) sizeCanvas();
+    if (pip) stylePip();
+    lastKey = "";
   }
 
   // ---------- caption tracks ----------
@@ -91,12 +94,19 @@
     if (btn.getAttribute("aria-pressed") === "false") btn.click();
   }
 
-  // ---------- rendering ----------
-  function lineHeight() { return Math.round(settings.fontSize * 1.3); }
+  function fontStack() {
+    const f = settings.fontFamily.trim();
+    const quoted = /^[\w-]+$/.test(f) ? f : `"${f.replace(/"/g, "")}"`;
+    return `${quoted}, system-ui, sans-serif`;
+  }
+
+  // ---------- canvas rendering (native video PiP) ----------
+  function canvasFontPx() { return Math.round(settings.fontSize * CANVAS_SCALE); }
+  function canvasLineH() { return Math.round(canvasFontPx() * settings.lineHeight); }
 
   function sizeCanvas() {
     canvas.width = CANVAS_W;
-    canvas.height = PAD * 2 + lineHeight() * settings.maxLines;
+    canvas.height = PAD * 2 + canvasLineH() * settings.maxLines;
   }
 
   function wrap(line, maxW) {
@@ -116,14 +126,14 @@
   }
 
   function paint(lines, status) {
-    const W = canvas.width, H = canvas.height, lh = lineHeight();
+    const W = canvas.width, H = canvas.height, lh = canvasLineH();
     ctx.fillStyle = settings.bgColor;
     ctx.fillRect(0, 0, W, H);
-    ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
     if (!lines.length && status) {
-      ctx.font = `${Math.round(settings.fontSize * 0.5)}px system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.font = `${Math.round(canvasFontPx() * 0.5)}px system-ui, sans-serif`;
       ctx.globalAlpha = 0.45;
       ctx.fillStyle = settings.textColor;
       ctx.fillText(status, W / 2, H / 2);
@@ -131,11 +141,22 @@
       return;
     }
 
-    ctx.font = `600 ${settings.fontSize}px system-ui, "Segoe UI", Roboto, sans-serif`;
-    ctx.fillStyle = settings.textColor;
+    ctx.font = `${settings.fontWeight} ${canvasFontPx()}px ${fontStack()}`;
+    ctx.textAlign = settings.align;
+    const x = settings.align === "left" ? PAD : settings.align === "right" ? W - PAD : W / 2;
     const wrapped = lines.flatMap((l) => wrap(l, W - PAD * 2)).slice(-settings.maxLines);
     const top = H - PAD - wrapped.length * lh; // bottom-aligned, like normal subtitles
-    wrapped.forEach((l, i) => ctx.fillText(l, W / 2, top + lh * i + lh / 2));
+    wrapped.forEach((l, i) => {
+      const y = top + lh * i + lh / 2;
+      if (settings.outline) {
+        ctx.lineJoin = "round";
+        ctx.lineWidth = Math.max(3, canvasFontPx() / 8);
+        ctx.strokeStyle = settings.bgColor === "#000000" ? "#000" : "#000000cc";
+        ctx.strokeText(l, x, y);
+      }
+      ctx.fillStyle = settings.textColor;
+      ctx.fillText(l, x, y);
+    });
   }
 
   function tick() {
@@ -159,31 +180,33 @@
     const now = performance.now();
     // Repaint when the text changes, and at least every 500 ms so the stream stays live.
     if (key !== lastKey || now - lastPaint > 500) {
+      if (key !== lastKey && pip) renderPip(lines, status);
       paint(lines, status);
       lastKey = key;
       lastPaint = now;
-      if (docPip) renderDocPip(lines, status);
     }
   }
 
-  // ---------- the dock ----------
+  // ---------- the dock on the YouTube page ----------
   function toggleDock() { dock ? closeDock() : openDock(); }
 
   function openDock() {
+    const docPip = hasDocPip();
     dock = document.createElement("div");
     dock.id = "cpip-dock";
     dock.innerHTML = `
       <div class="cpip-bar">
         <span class="cpip-title">Captions PiP</span>
-        <button class="cpip-btn" data-act="pop" title="Open in an always-on-top window" hidden>Pop out</button>
+        <button class="cpip-btn cpip-primary" data-act="pop" title="Open in an always-on-top window" hidden>Pop out</button>
         <button class="cpip-btn" data-act="min" title="Shrink">–</button>
         <button class="cpip-btn" data-act="close" title="Close">×</button>
       </div>
-      <div class="cpip-hint">Hover the captions below and click Firefox's
-        <b>Picture-in-Picture</b> button, or right-click them and choose
-        <b>Watch in Picture-in-Picture</b>.</div>
+      <div class="cpip-hint"></div>
       <video class="cpip-video" muted autoplay playsinline></video>
       <div class="cpip-status"></div>`;
+    dock.querySelector(".cpip-hint").innerHTML = docPip
+      ? "Click <b>Pop out</b> to open the captions in their own floating window."
+      : "Hover the captions below and click the browser's <b>Picture-in-Picture</b> button, or right-click them and choose <b>Watch in Picture-in-Picture</b>.";
     document.documentElement.appendChild(dock);
 
     canvas = document.createElement("canvas");
@@ -196,7 +219,7 @@
     outVideo.play().catch(() => {});
     statusEl = dock.querySelector(".cpip-status");
 
-    if (hasDocPip()) dock.querySelector('[data-act="pop"]').hidden = false;
+    if (docPip) dock.querySelector('[data-act="pop"]').hidden = false;
     dock.addEventListener("click", onDockClick);
     makeDraggable(dock, dock.querySelector(".cpip-bar"));
 
@@ -208,7 +231,7 @@
   function closeDock() {
     clearInterval(timer);
     timer = null;
-    if (docPip) docPip.close();
+    if (pip) pip.win.close();
     outVideo?.srcObject?.getTracks().forEach((t) => t.stop());
     dock?.remove();
     dock = canvas = ctx = outVideo = statusEl = null;
@@ -219,7 +242,7 @@
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "close") closeDock();
     else if (act === "min") dock.classList.toggle("cpip-min");
-    else if (act === "pop") openDocPip();
+    else if (act === "pop") pip ? pip.win.focus() : openPip();
   }
 
   function makeDraggable(el, handle) {
@@ -239,37 +262,134 @@
     });
   }
 
-  // ---------- Document Picture-in-Picture (used only if Firefox ever ships it) ----------
+  // ---------- Document Picture-in-Picture window ----------
   function hasDocPip() { return "documentPictureInPicture" in window; }
 
-  async function openDocPip() {
+  const PIP_CSS = `
+    html, body { margin: 0; height: 100%; overflow: hidden; }
+    body { display: flex; align-items: flex-end; box-sizing: border-box; padding: 8px 18px 12px;
+           transition: background-color .2s; }
+    #cap { width: 100%; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+    #cap .status { opacity: .45; font: 15px system-ui, sans-serif; text-align: center; padding-bottom: 6px; }
+
+    #gear { position: fixed; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border: 0;
+            border-radius: 50%; background: rgba(40,40,46,.85); color: #eee; cursor: pointer;
+            display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
+    #gear svg { width: 17px; height: 17px; }
+    #gear:hover { background: rgba(70,70,78,.95); }
+    body.ui #gear { opacity: 1; }
+    body:not(.ui) { cursor: none; }
+
+    #panel { position: fixed; inset: 0; background: #1f1f23f5; color: #eee; color-scheme: dark;
+             overflow: auto; padding: 12px 16px 16px; box-sizing: border-box; }
+    #panel[hidden] { display: none; }
+    #panel header { display: flex; align-items: center; justify-content: space-between;
+                    font: 600 14px system-ui, sans-serif; margin-bottom: 10px; }
+    #panel header button { border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; line-height: 1; }
+  ` + CPIP_FORM_CSS;
+
+  const GEAR_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
+
+  function pipContentHeight() {
+    return Math.round(settings.fontSize * settings.lineHeight * settings.maxLines + 24);
+  }
+
+  async function openPip() {
+    let win;
     try {
-      docPip = await window.documentPictureInPicture.requestWindow({ width: 640, height: 160 });
-    } catch (e) { console.warn("[Captions PiP]", e); return; }
-    const d = docPip.document;
+      win = await window.documentPictureInPicture.requestWindow({ width: 720, height: pipContentHeight() });
+    } catch (e) {
+      console.warn("[Captions PiP]", e);
+      return;
+    }
+    const d = win.document;
+    d.title = "Captions";
     const style = d.createElement("style");
-    style.textContent = `html,body{margin:0;height:100%}body{display:flex;align-items:flex-end;justify-content:center;
-      font:600 7vw/1.3 system-ui,sans-serif;text-align:center;padding:4vw;box-sizing:border-box;overflow:hidden}
-      .s{opacity:.45;font-size:3.5vw;align-self:center}`;
+    style.textContent = PIP_CSS;
     d.head.appendChild(style);
-    d.body.appendChild(d.createElement("div"));
-    docPip.addEventListener("pagehide", () => { docPip = null; });
+    d.body.innerHTML = `<div id="cap"></div>
+      <button id="gear" title="Settings">${GEAR_SVG}</button>
+      <div id="panel" hidden><header><span>Captions settings</span><button id="done" title="Close settings">×</button></header><div id="form"></div></div>`;
+
+    pip = { win, cap: d.getElementById("cap"), panel: d.getElementById("panel"), gear: d.getElementById("gear"), restoreSize: null, hideTimer: 0 };
+
+    // The gear only shows while the mouse is over the window.
+    const showUi = () => {
+      d.body.classList.add("ui");
+      clearTimeout(pip.hideTimer);
+      pip.hideTimer = setTimeout(() => {
+        if (pip && pip.panel.hidden && !pip.gear.matches(":hover")) d.body.classList.remove("ui");
+      }, 1800);
+    };
+    d.addEventListener("mousemove", showUi);
+    d.documentElement.addEventListener("mouseleave", () => { if (pip?.panel.hidden) d.body.classList.remove("ui"); });
+
+    pip.gear.addEventListener("click", () => openPanel());
+    d.getElementById("done").addEventListener("click", () => closePanel());
+    d.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+
+    rebuildPipForm();
+    stylePip();
+    win.addEventListener("pagehide", () => {
+      pip = null;
+      dock?.classList.remove("cpip-min");
+    });
+    dock?.classList.add("cpip-min");
     lastKey = "";
   }
 
-  function renderDocPip(lines, status) {
-    const d = docPip.document;
-    d.body.style.background = settings.bgColor;
-    d.body.style.color = settings.textColor;
-    const div = d.body.firstElementChild;
-    div.className = lines.length ? "" : "s";
-    div.textContent = "";
-    (lines.length ? lines.slice(-settings.maxLines) : [status]).forEach((l, i) => {
-      if (i) div.appendChild(d.createElement("br"));
-      div.appendChild(d.createTextNode(l));
-    });
+  function rebuildPipForm() {
+    const holder = pip.win.document.getElementById("form");
+    holder.replaceChildren(cpipBuildSettingsForm(pip.win.document, settings, saveSetting));
   }
 
-  // YouTube is a single-page app: re-check auto-CC when the video changes.
+  function openPanel() {
+    if (!pip || !pip.panel.hidden) return;
+    pip.panel.hidden = false;
+    const w = pip.win;
+    // Grow a small window so the settings fit, then shrink back afterwards.
+    if (w.innerHeight < 420 || w.innerWidth < 360) {
+      pip.restoreSize = [w.outerWidth, w.outerHeight];
+      try { w.resizeTo(Math.max(w.outerWidth, 380), Math.max(w.outerHeight, 480)); } catch {}
+    }
+  }
+
+  function closePanel() {
+    if (!pip || pip.panel.hidden) return;
+    pip.panel.hidden = true;
+    if (pip.restoreSize) {
+      try { pip.win.resizeTo(...pip.restoreSize); } catch {}
+      pip.restoreSize = null;
+    }
+  }
+
+  function stylePip() {
+    const { body } = pip.win.document;
+    const s = settings;
+    body.style.background = s.bgColor;
+    Object.assign(pip.cap.style, {
+      color: s.textColor,
+      fontFamily: fontStack(),
+      fontSize: s.fontSize + "px",
+      fontWeight: s.fontWeight,
+      lineHeight: s.lineHeight,
+      textAlign: s.align,
+      maxHeight: s.fontSize * s.lineHeight * s.maxLines + "px",
+      textShadow: s.outline
+        ? "0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, -1px -1px 2px #000"
+        : "none",
+    });
+    lastKey = "";
+  }
+
+  function renderPip(lines, status) {
+    const d = pip.win.document;
+    const nodes = lines.length
+      ? lines.map((l) => { const el = d.createElement("div"); el.textContent = l; return el; })
+      : [Object.assign(d.createElement("div"), { className: "status", textContent: status })];
+    pip.cap.replaceChildren(...nodes);
+  }
+
+  // YouTube is a single-page app: repaint when the video changes.
   document.addEventListener("yt-navigate-finish", () => { lastKey = ""; });
 })();

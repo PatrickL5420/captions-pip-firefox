@@ -48,3 +48,5 @@ html.cpip-hide-page .ytp-caption-window-container {
 #cpip-dock.cpip-min { width: 220px; }
 #cpip-dock.cpip-min .cpip-hint,
 #cpip-dock.cpip-min .cpip-status { display: none; }
+#cpip-dock .cpip-primary { background: #3d6ae0; font-weight: 600; }
+#cpip-dock .cpip-primary:hover { background: #5580f0; }
