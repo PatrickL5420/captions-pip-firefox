@@ -201,12 +201,11 @@
         <button class="cpip-btn" data-act="min" title="Shrink">–</button>
         <button class="cpip-btn" data-act="close" title="Close">×</button>
       </div>
-      <div class="cpip-hint"></div>
+      <div class="cpip-hint" data-mode="doc">Click <b>Pop out</b> to open the captions in their own floating window.</div>
+      <div class="cpip-hint" data-mode="video">Hover the captions below and click the browser's <b>Picture-in-Picture</b> button, or right-click them and choose <b>Watch in Picture-in-Picture</b>.</div>
       <video class="cpip-video" muted autoplay playsinline></video>
       <div class="cpip-status"></div>`;
-    dock.querySelector(".cpip-hint").innerHTML = docPip
-      ? "Click <b>Pop out</b> to open the captions in their own floating window."
-      : "Hover the captions below and click the browser's <b>Picture-in-Picture</b> button, or right-click them and choose <b>Watch in Picture-in-Picture</b>.";
+    dock.querySelector(`.cpip-hint[data-mode="${docPip ? "video" : "doc"}"]`).remove();
     document.documentElement.appendChild(dock);
 
     canvas = document.createElement("canvas");
@@ -288,7 +287,6 @@
     #panel header button { border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; line-height: 1; }
   ` + CPIP_FORM_CSS;
 
-  const GEAR_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`;
 
   function pipContentHeight() {
     return Math.round(settings.fontSize * settings.lineHeight * settings.maxLines + 24);
@@ -308,7 +306,7 @@
     style.textContent = PIP_CSS;
     d.head.appendChild(style);
     d.body.innerHTML = `<div id="cap"></div>
-      <button id="gear" title="Settings">${GEAR_SVG}</button>
+      <button id="gear" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
       <div id="panel" hidden><header><span>Captions settings</span><button id="done" title="Close settings">×</button></header><div id="form"></div></div>`;
 
     pip = { win, cap: d.getElementById("cap"), panel: d.getElementById("panel"), gear: d.getElementById("gear"), restoreSize: null, hideTimer: 0 };
