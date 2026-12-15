@@ -40,10 +40,18 @@
     return cpipSettingsStore.save({ [key]: value });
   }
 
+  let karaokeShown = null;
+
   function applySettings() {
     document.documentElement.classList.toggle("cpip-hide-page", !!(dock && settings.hideOnPage));
     if (canvas) sizeCanvas();
     if (pip) stylePip();
+    // Karaoke lines are built differently, so switching modes starts the lines afresh.
+    if (karaokeShown !== null && karaokeShown !== settings.karaoke) {
+      clearHistory();
+      if (pip) { pip.cap.replaceChildren(); pip.lines = []; }
+    }
+    karaokeShown = settings.karaoke;
     dirty = true;
   }
 
@@ -117,6 +125,7 @@
   // array object until something changes, so unchanged frames cost nothing.
   function withHistory(active, vid, tMs) {
     if (!settings.keepHistory) return active;
+    const spokenOf = (lines) => lines.spoken || [];
     // A new video, or a jump in time (seek, chapter skip), starts over.
     if (vid !== history.vid || tMs < history.t - 750 || tMs > history.t + 8000) {
       clearHistory();
@@ -133,7 +142,9 @@
     history.active = active;
     // Don't repeat a finished line if it is also among the current lines.
     const past = history.lines.filter((l) => !active.includes(l));
-    history.shown = [...past, ...active].slice(-(settings.maxLines + 1));
+    const keep = settings.maxLines + 1;
+    history.shown = [...past, ...active].slice(-keep);
+    history.shown.spoken = [...past.map(() => Infinity), ...active.map((l, i) => spokenOf(active)[i] ?? Infinity)].slice(-keep);
     return history.shown;
   }
 
@@ -206,6 +217,8 @@
     const top = H - PAD - wrapped.length * lh; // bottom-aligned, like normal subtitles
     wrapped.forEach((l, i) => {
       const y = top + lh * i + lh / 2;
+      const age = wrapped.length - 1 - i;
+      ctx.globalAlpha = settings.fadeOld ? FADE_STEPS[Math.min(age, FADE_STEPS.length - 1)] : 1;
       if (settings.outline) {
         ctx.lineJoin = "round";
         ctx.lineWidth = Math.max(3, canvasFontPx() / 8);
@@ -215,6 +228,7 @@
       ctx.fillStyle = settings.textColor;
       ctx.fillText(l, x, y);
     });
+    ctx.globalAlpha = 1;
   }
 
   // Called up to once per frame, so the common path does almost nothing:
@@ -235,7 +249,7 @@
 
     let active, status = "", source;
     if (track && video) {
-      active = track.timeline.at(tMs);
+      active = track.timeline.at(tMs, settings.karaoke);
       source = `YouTube captions: ${track.label}`;
     } else {
       if (now - lastDomRead > 200) { // reading YouTube's caption DOM is slower; limit it
@@ -360,7 +374,9 @@
     body { display: flex; align-items: flex-end; box-sizing: border-box; padding: 8px 18px 12px;
            transition: background-color .2s; }
     #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
-    #cap .line { flex: none; }
+    #cap .line { flex: none; transition: opacity .35s ease; }
+    #cap .k { transition: opacity .18s ease; }
+    #cap .k:not(.on) { opacity: .38; }
     #cap .line.exit { position: absolute; left: 0; right: 0; pointer-events: none; }
     #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
     #cap .w { display: inline-block; }
@@ -519,6 +535,7 @@
   }
 
   const EASE = "cubic-bezier(.2, .7, .2, 1)";
+  const FADE_STEPS = [1, 0.62, 0.4, 0.28];
   const APPEAR = {
     fade: [{ opacity: 0 }, { opacity: 1 }],
     blur: [{ opacity: 0, filter: "blur(10px)" }, { opacity: 1, filter: "blur(0)" }],
@@ -533,17 +550,30 @@
   }
 
   // Add newly spoken words to a line that is still growing (auto-generated captions).
-  function appendWords(line, suffix) {
+  function appendWords(line, suffix, animate = true) {
     const d = pip.win.document;
-    const kf = appearAnim();
+    const kf = animate ? appearAnim() : null;
     for (const tok of suffix.split(/(\s+)/)) {
       if (!tok) continue;
+      const start = line.len;
+      line.len += tok.length;
       if (/^\s+$/.test(tok)) { line.inner.appendChild(d.createTextNode(tok)); continue; }
       const w = d.createElement("span");
-      w.className = "w";
+      w.className = line.words ? "w k" : "w";
       w.textContent = tok;
       line.inner.appendChild(w);
+      line.words?.push({ el: w, start, on: false });
       if (kf) w.animate(kf, { duration: settings.animMs, easing: EASE, fill: "backwards" });
+    }
+  }
+
+  // Karaoke: words that have started being spoken are lit, the rest are dimmed.
+  function applySpoken(line, spoken) {
+    if (!line.words || line.spoken === spoken) return;
+    line.spoken = spoken;
+    for (const w of line.words) {
+      const on = w.start < spoken;
+      if (on !== w.on) { w.on = on; w.el.classList.toggle("on", on); }
     }
   }
 
@@ -578,9 +608,16 @@
         el.className = "line";
         const inner = d.createElement("span");
         inner.className = "inner";
-        inner.textContent = text;
         el.appendChild(inner);
-        next.push({ el, inner, text, isNew: true });
+        const line = { el, inner, text, len: 0, isNew: true };
+        if (settings.karaoke) {
+          line.words = [];
+          appendWords(line, text, false); // the whole line animates in, not each word
+        } else {
+          inner.textContent = text;
+          line.len = text.length;
+        }
+        next.push(line);
       }
     }
 
@@ -615,8 +652,9 @@
       l.el.classList.add("exit");
       l.el.style.top = top + "px";
       pip.cap.appendChild(l.el);
+      const from = parseFloat(l.el.style.opacity) || 1; // may already be faded ("Fade older lines")
       const a = l.el.animate(
-        [{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateY(${smooth ? -shift : 0}px)` }],
+        [{ opacity: from, transform: "none" }, { opacity: 0, transform: `translateY(${smooth ? -shift : 0}px)` }],
         { duration: ms, easing: EASE, fill: "forwards" });
       a.onfinish = () => l.el.remove();
     }
@@ -627,6 +665,14 @@
       delete l.isNew;
       if (kf) l.inner.animate(kf, { duration: ms, easing: EASE, fill: "backwards" });
     }
+
+    const spoken = texts.spoken || [];
+    next.forEach((l, i) => {
+      applySpoken(l, spoken[i] ?? Infinity);
+      // Newest line at full strength; each older line a step fainter.
+      const age = next.length - 1 - i;
+      l.el.style.opacity = settings.fadeOld ? String(FADE_STEPS[Math.min(age, FADE_STEPS.length - 1)]) : "";
+    });
     pip.lines = next;
   }
 

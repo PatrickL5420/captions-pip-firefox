@@ -15,6 +15,8 @@ const CPIP_DEFAULTS = {
   animMs: 250,
   smoothScroll: true,
   keepHistory: true,
+  fadeOld: false,
+  karaoke: false,
   autoEnableCC: true,
   hideOnPage: false,
 };
@@ -69,6 +71,8 @@ const CPIP_FIELDS = [
   { key: "animMs", label: "Anim. speed", type: "range", min: 0, max: 800, step: 10, unit: "ms" },
   { key: "smoothScroll", label: "Smoothly scroll lines up", type: "checkbox" },
   { key: "keepHistory", label: "Keep previous lines on screen", type: "checkbox" },
+  { key: "fadeOld", label: "Fade older lines", type: "checkbox" },
+  { key: "karaoke", label: "Karaoke: light up words as they're spoken", type: "checkbox" },
   { key: "autoEnableCC", label: "Turn on CC automatically", type: "checkbox" },
   { key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
 ];

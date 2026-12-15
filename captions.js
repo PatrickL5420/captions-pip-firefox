@@ -76,18 +76,29 @@ const Captions = (() => {
   }
 
   // Text visible at time t (ms), as an array of non-empty lines.
-  function linesAt(events, t) {
-    const parts = [];
+  // With full = false, lines contain only the words spoken so far (how
+  // YouTube shows auto captions). With full = true (karaoke), lines contain all
+  // their words, and lines.spoken[i] says how many characters have been spoken.
+  const norm = (l) => l.replace(/\s+/g, " ").trim();
+
+  function linesAt(events, t, full = false) {
+    const out = [];
+    const spoken = [];
     for (const e of events) {
       if (e.start > t) break;
       if (t >= e.end) continue;
-      parts.push(e.segs.filter((g) => e.start + g.t <= t).map((g) => g.text).join(""));
+      const said = e.segs.filter((g) => e.start + g.t <= t).map((g) => g.text).join("");
+      const text = full ? e.segs.map((g) => g.text).join("") : said;
+      const saidLines = said.split("\n");
+      text.split("\n").forEach((line, k) => {
+        const n = norm(line);
+        if (!n) return;
+        out.push(n);
+        spoken.push(Math.min(n.length, norm(saidLines[k] ?? "").length));
+      });
     }
-    return parts
-      .join("\n")
-      .split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim())
-      .filter(Boolean);
+    out.spoken = spoken;
+    return out;
   }
 
   // Fast lookup for playback: the visible text only changes at an event start,
@@ -111,10 +122,11 @@ const Captions = (() => {
       return lo;
     };
 
-    let lo = Infinity, hi = -Infinity, cached = [];
+    let lo = Infinity, hi = -Infinity, cached = [], cachedFull = false;
     return {
-      at(t) {
-        if (t >= lo && t < hi) return cached;
+      at(t, full = false) {
+        if (t >= lo && t < hi && full === cachedFull) return cached;
+        cachedFull = full;
         const i = upper(points, t);
         lo = i > 0 ? points[i - 1] : -Infinity;
         hi = i < points.length ? points[i] : Infinity;
@@ -122,7 +134,7 @@ const Captions = (() => {
         const end = upper(starts, t);
         let begin = end;
         while (begin > 0 && starts[begin - 1] > t - maxDur - 1) begin--;
-        cached = linesAt(events.slice(begin, end), t);
+        cached = linesAt(events.slice(begin, end), t, full);
         return cached;
       },
     };

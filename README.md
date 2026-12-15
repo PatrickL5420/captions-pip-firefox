@@ -55,6 +55,9 @@ Settings (in the gear panel and the toolbar popup):
   the animation speed, and whether older lines smoothly scroll up when a new line arrives, as on YouTube.
 - **Keep previous lines on screen:** finished lines stay visible (up to "Max lines") instead of
   disappearing between captions. They're cleared when you seek or change video.
+- **Fade older lines:** each line above the newest one is a step fainter.
+- **Karaoke:** for auto-generated captions, the whole line shows dimmed and each word lights up
+  as it's spoken. Captions without word timing (most manual captions) are unaffected.
 - **Behaviour:** automatically turn on CC, and hide captions on the video.
 
 Animations apply to the pop-out window. The fallback video Picture-in-Picture mode doesn't animate.
