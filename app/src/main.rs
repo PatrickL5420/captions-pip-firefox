@@ -29,6 +29,8 @@ const CAPTIONS_JS: &str = include_str!("../../captions.js");
 const RENDERER_JS: &str = include_str!("../../renderer.js");
 const APP_JS: &str = include_str!("app.js");
 const ICON_RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
+/// Width of the settings drawer, in CSS pixels (PANEL_W in renderer.js).
+const PANEL_W: f64 = 340.0;
 
 enum UserEvent {
     FromBrowser(String),
@@ -268,17 +270,15 @@ fn run_window() {
                     };
                     let _ = window.drag_resize_window(dir);
                 } else if msg == "panel:open" && panel_restore.is_none() {
-                    // Make room for the settings drawer (on the left) next to the captions,
-                    // keeping the bottom-left corner in place and the window on its screen.
+                    // Add the settings drawer to the left of the window, so the captions keep
+                    // their size and place on screen; grow upwards too if the window is short.
                     if let Ok(pos) = window.outer_position() {
                         let size = window.inner_size();
                         let scale = window.scale_factor();
-                        let mut need = PhysicalSize::new(
-                            size.width.max((680.0 * scale) as u32),
-                            size.height.max((470.0 * scale) as u32),
-                        );
+                        let drawer = (PANEL_W * scale) as u32;
+                        let mut need = PhysicalSize::new(size.width + drawer, size.height.max((470.0 * scale) as u32));
                         panel_restore = Some((pos, size));
-                        let mut x = pos.x;
+                        let mut x = pos.x - drawer as i32;
                         let mut y = pos.y - (need.height as i32 - size.height as i32);
                         if let Some(m) = window.current_monitor() {
                             let (mp, ms) = (m.position(), m.size());

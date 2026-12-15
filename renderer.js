@@ -68,10 +68,10 @@ function cpipCreateView(win, opts = {}) {
            transition: padding-left .28s cubic-bezier(.2,.7,.2,1); box-sizing: border-box; }
     /* room inside the clipped area for the text outline and shadow */
     #cap { padding: .12em .3em .22em; --capl: .3em; }
-    body.panel #cap { padding-left: calc(var(--pw) + 4px + var(--capl)); }
+    body.panel #cap { padding-left: calc(var(--pw) + var(--capl)); }
     #cap .line { flex: none; transition: opacity .35s ease; }
     #cap .line.exit { position: absolute; left: var(--capl); right: var(--capl); pointer-events: none; }
-    body.panel #cap .line.exit { left: calc(var(--pw) + 4px + var(--capl)); }
+    body.panel #cap .line.exit { left: calc(var(--pw) + var(--capl)); }
     #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
     #cap .w { display: inline-block; }
     #cap .k { transition: opacity .18s ease; }
@@ -152,7 +152,7 @@ function cpipCreateView(win, opts = {}) {
              transition: left .28s cubic-bezier(.2,.7,.2,1); }
     body.styled #stage { display: block; }
     body.styled #cap { visibility: hidden; }
-    body.panel #stage { left: calc(var(--pw) + 8px); }
+    body.panel #stage { left: calc(var(--pw) + 14px); }
     #stage .blk { position: absolute; width: max-content; max-width: 96%; white-space: pre-wrap; overflow-wrap: break-word; }
     #stage .ev { display: block; }
     #stage .sg { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
@@ -392,10 +392,10 @@ function cpipCreateView(win, opts = {}) {
     if (panelOpen()) return;
     rebuildForm();
     if (opts.onPanel) opts.onPanel(true);
-    // Grow a small window so the settings fit, then shrink back afterwards.
-    else if (win.innerHeight < 440 || win.innerWidth < 640) {
+    // Widen the window by the drawer so the captions keep their size, then shrink back afterwards.
+    else {
       restoreSize = [win.outerWidth, win.outerHeight];
-      try { win.resizeTo(Math.max(win.outerWidth, 660), Math.max(win.outerHeight, 480)); } catch {}
+      try { win.resizeTo(win.outerWidth + PANEL_W, Math.max(win.outerHeight, 480)); } catch {}
     }
     panel.inert = false;
     d.body.classList.add("panel");
