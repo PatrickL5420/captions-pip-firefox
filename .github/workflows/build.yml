@@ -74,20 +74,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The release is made as a draft first and published at the end. Mozilla signs each
+      # version only once, so the signed add-on goes into the draft straight away: if a
+      # later step fails, re-running the workflow reuses it instead of signing again.
       - name: Is this a new version?
         id: version
         run: |
           v=$(node -p "require('./manifest.json').version")
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          if gh release view "v$v" >/dev/null 2>&1; then
+          draft=$(gh release view "v$v" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$draft" = false ]; then
             echo "new=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Version $v is already released. Raise \"version\" in manifest.json to publish a new one."
+            exit 0
+          fi
+          echo "new=true" >> "$GITHUB_OUTPUT"
+          if [ "$draft" = none ]; then
+            if ! gh release create "v$v" --draft --target "$GITHUB_SHA" \
+                --title "Captions PiP $v" --notes "Install page: $SITE_URL/"; then
+              echo "::error::The workflow can't create releases. In the repository's Settings > Actions > General > Workflow permissions, choose \"Read and write permissions\" and save, then re-run."
+              exit 1
+            fi
+          fi
+          if gh release view "v$v" --json assets --jq '.assets[].name' | grep -q '\.xpi$'; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Using the add-on already signed in the draft release."
           else
-            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check the signing keys
-        if: steps.version.outputs.new == 'true'
+        if: steps.version.outputs.new == 'true' && steps.version.outputs.signed == 'false'
         env:
           ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -98,24 +115,27 @@ jobs:
           fi
 
       - uses: actions/setup-node@v4
-        if: steps.version.outputs.new == 'true'
+        if: steps.version.outputs.new == 'true' && steps.version.outputs.signed == 'false'
         with:
           node-version: 22
 
       - name: Lint the add-on
-        if: steps.version.outputs.new == 'true'
+        if: steps.version.outputs.new == 'true' && steps.version.outputs.signed == 'false'
         run: npx --yes web-ext@8 lint --self-hosted --ignore-files README.md ".github/**" "app/**" "site/**" "dist/**"
 
       - name: Sign the add-on (unlisted)
-        if: steps.version.outputs.new == 'true'
+        if: steps.version.outputs.new == 'true' && steps.version.outputs.signed == 'false'
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-        run: >
-          npx --yes web-ext@8 sign
-          --channel=unlisted
-          --approval-timeout=1800000
-          --ignore-files README.md .gitignore ".github/**" "app/**" "site/**" "dist/**"
+        run: |
+          npx --yes web-ext@8 sign \
+            --channel=unlisted \
+            --approval-timeout=1800000 \
+            --ignore-files README.md .gitignore ".github/**" "app/**" "site/**" "dist/**"
+          v="${{ steps.version.outputs.version }}"
+          cp "$(ls web-ext-artifacts/*.xpi | head -1)" "captions-pip-$v.xpi"
+          gh release upload "v$v" "captions-pip-$v.xpi" --clobber
 
       - uses: actions/download-artifact@v4
         if: steps.version.outputs.new == 'true'
@@ -127,11 +147,8 @@ jobs:
         if: steps.version.outputs.new == 'true'
         run: |
           v="${{ steps.version.outputs.version }}"
-          cp "$(ls web-ext-artifacts/*.xpi | head -1)" "dist/captions-pip-$v.xpi"
-          gh release create "v$v" "dist/captions-pip-$v.xpi" dist/CaptionsPiP.exe dist/CaptionsPiP-Portable.exe \
-            --target "$GITHUB_SHA" \
-            --title "Captions PiP $v" \
-            --notes "Install page: $SITE_URL/"
+          gh release upload "v$v" dist/CaptionsPiP.exe dist/CaptionsPiP-Portable.exe --clobber
+          gh release edit "v$v" --draft=false --target "$GITHUB_SHA"
 
   site:
     name: Publish install page
@@ -147,7 +164,7 @@ jobs:
 
       - name: Build the site from the latest release
         run: |
-          tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
           if [ -z "$tag" ]; then echo "::error::No release yet."; exit 1; fi
           v="${tag#v}"
           mkdir -p _site
