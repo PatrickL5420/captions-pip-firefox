@@ -15,6 +15,7 @@ let source = null;      // the tab whose captions the app shows
 let suppressed = false; // the user closed the app; don't reopen it until they ask
 let lastError = "";     // "notInstalled" or an error message
 let appVersion = null;  // reported by the app when it starts
+let appPortable = false;
 let sent = { trackId: undefined, status: undefined, fallback: undefined };
 
 cpipSettingsStore.load().then((s) => { settings = s; });
@@ -128,7 +129,7 @@ function closeApp() {
 }
 
 function onAppMessage(m) {
-  if (m?.type === "hello") appVersion = String(m.version || "");
+  if (m?.type === "hello") { appVersion = String(m.version || ""); appPortable = !!m.portable; }
   else if (m?.type === "setting" && m.key in CPIP_DEFAULTS) cpipSettingsStore.save({ [m.key]: m.value });
   else if (m?.type === "reset") cpipSettingsStore.reset();
   else if (m?.type === "control" && source != null) browser.tabs.sendMessage(source, { type: "control", ctl: m.ctl }).catch(() => {});
@@ -168,7 +169,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     case "appStatus":
       return Promise.resolve({
         open: !!port, error: lastError, mode: settings.displayMode,
-        appVersion, addonVersion: browser.runtime.getManifest().version,
+        appVersion, appPortable, addonVersion: browser.runtime.getManifest().version,
       });
     case "openApp":
       suppressed = false;

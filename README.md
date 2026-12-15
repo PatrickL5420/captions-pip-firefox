@@ -36,6 +36,15 @@ and double-click it again.
 
 To uninstall the app, run `%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall`, then delete that folder.
 
+**Portable:** download `CaptionsPiP-Portable.exe` instead, put it in any folder and double-click it once.
+It is the same program; a name containing "portable" (or a `portable.txt` beside it) makes it run from
+where it is and keep its files (`window.txt`, `captions_pip.json`) in that folder. It still writes the
+one registry key, because that is the only way Firefox/Zen on Windows can find a native app. If you
+move it, double-click it again. To update, replace the file. To remove, run it with `--uninstall`
+and delete the folder.
+
+The add-on and the app update independently: the messages between them don't change with versions.
+
 ## Using the window
 - **Move it:** drag anywhere on the captions. **Resize it:** drag its edges.
 - **Hover** to see its outline, the playback controls (back 5 s, play/pause, forward 5 s) and the

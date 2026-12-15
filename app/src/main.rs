@@ -68,7 +68,7 @@ fn write_message(out: &Mutex<std::io::Stdout>, json: &str) {
     let _ = out.flush();
 }
 
-/// Saved window position and size (physical pixels), in %LOCALAPPDATA%\CaptionsPiP\window.txt
+/// Saved window position and size (physical pixels), in window.txt in the data folder (see install::data_dir)
 fn load_geometry() -> Option<(i32, i32, u32, u32)> {
     let text = std::fs::read_to_string(install::data_dir()?.join("window.txt")).ok()?;
     let v: Vec<i64> = text.split_whitespace().filter_map(|s| s.parse().ok()).collect();
@@ -89,7 +89,7 @@ fn run_window() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let out = Arc::new(Mutex::new(std::io::stdout()));
     // Tell the add-on which version this is, so it can point out updates.
-    write_message(&out, &format!(r#"{{"type":"hello","version":"{}"}}"#, env!("CARGO_PKG_VERSION")));
+    write_message(&out, &format!(r#"{{"type":"hello","version":"{}","portable":{}}}"#, env!("CARGO_PKG_VERSION"), install::portable_dir().is_some()));
 
     // Read messages from the browser on a separate thread.
     let proxy = event_loop.create_proxy();

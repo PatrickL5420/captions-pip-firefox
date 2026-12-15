@@ -31,7 +31,8 @@
     .notes p { margin: 0 0 8px; }
     code { background: #22222a; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
     a { color: #8fb0ff; }
-  </style>
+    .alt { font-size: .9em; opacity: .8; margin-top: .8em; }
+</style>
 </head>
 <body>
 <main>
@@ -53,6 +54,10 @@
       <p>Download it and double-click it once. It installs itself in a second (no admin rights needed).
         If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</p>
       <a class="btn" href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe">Download CaptionsPiP.exe</a>
+      <p class="alt">Prefer a portable copy? <a href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP-Portable.exe">Download CaptionsPiP-Portable.exe</a>,
+        put it in any folder (a USB stick works) and double-click it once. It stays and runs where you put it,
+        keeps its window position in that folder, and only adds the one registry entry the browser needs to find it.
+        If you move it, double-click it again.</p>
     </li>
     <li>
       <h2>Play a YouTube video</h2>
@@ -64,10 +69,11 @@
   <div class="notes">
     <h3>Updating</h3>
     <p>The add-on updates itself. When a new desktop app is out, the add-on's toolbar button says so:
-      download it again and double-click it.</p>
+      download it again and double-click it. (Portable: replace your copy with the new one.)</p>
     <h3>Uninstalling</h3>
     <p>Remove the add-on from your browser's Add-ons page. For the app, run
-      <code>%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall</code>, then delete that folder.</p>
+      <code>%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall</code>, then delete that folder.
+      Portable: run <code>CaptionsPiP-Portable.exe --uninstall</code>, then delete its folder.</p>
     <p><a href="https://github.com/PatrickL5420/captions-pip-firefox">Source code on GitHub</a></p>
   </div>
 </main>

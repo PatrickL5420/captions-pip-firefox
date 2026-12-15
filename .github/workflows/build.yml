@@ -53,12 +53,16 @@ jobs:
 
       - name: Collect
         shell: bash
-        run: mkdir -p dist && cp app/target/release/captions-pip-app.exe dist/CaptionsPiP.exe
+        run: |
+          mkdir -p dist
+          cp app/target/release/captions-pip-app.exe dist/CaptionsPiP.exe
+          # The same program; the name switches it to portable mode.
+          cp app/target/release/captions-pip-app.exe dist/CaptionsPiP-Portable.exe
 
       - uses: actions/upload-artifact@v4
         with:
           name: windows-app
-          path: dist/CaptionsPiP.exe
+          path: dist/*.exe
           if-no-files-found: error
 
   release:
@@ -124,7 +128,7 @@ jobs:
         run: |
           v="${{ steps.version.outputs.version }}"
           cp "$(ls web-ext-artifacts/*.xpi | head -1)" "dist/captions-pip-$v.xpi"
-          gh release create "v$v" "dist/captions-pip-$v.xpi" dist/CaptionsPiP.exe \
+          gh release create "v$v" "dist/captions-pip-$v.xpi" dist/CaptionsPiP.exe dist/CaptionsPiP-Portable.exe \
             --target "$GITHUB_SHA" \
             --title "Captions PiP $v" \
             --notes "Install page: $SITE_URL/"

@@ -26,6 +26,7 @@ async function activeTab() {
 
 const INSTALL_PAGE = "https://patrickl5420.github.io/captions-pip-firefox/";
 const APP_DOWNLOAD = "https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe";
+const APP_DOWNLOAD_PORTABLE = "https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP-Portable.exe";
 
 // "1.2.10" > "1.2.9"
 function newer(a, b) {
@@ -57,7 +58,10 @@ async function refresh() {
     if (app.error === "notInstalled") setNote("The desktop app isn't installed.", "Get it here", INSTALL_PAGE);
     else if (app.error) setNote("The desktop app stopped: " + app.error);
     else if (app.appVersion && newer(app.addonVersion, app.appVersion)) {
-      setNote(`A newer desktop app is available (${app.addonVersion}). Download it and run it once to update.`, "Download", APP_DOWNLOAD);
+      setNote(app.appPortable
+        ? `A newer desktop app is available (${app.addonVersion}). Download it and replace your portable copy.`
+        : `A newer desktop app is available (${app.addonVersion}). Download it and run it once to update.`,
+        "Download", app.appPortable ? APP_DOWNLOAD_PORTABLE : APP_DOWNLOAD);
     }
     return;
   }
