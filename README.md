@@ -71,21 +71,29 @@ computer only) and shared by the app and the pop-out.
 - **Behaviour:** turn on CC automatically, and hide the captions on the YouTube video.
 
 ## Releases (GitHub Actions)
-`.github/workflows/build.yml` runs on every push to `main`:
-1. Builds the Windows app (`CaptionsPiP.exe`, MSVC, single file).
-2. If `"version"` in `manifest.json` hasn't been released yet, has Mozilla sign the add-on as
-   **unlisted** and publishes a GitHub release `v<version>` with the signed `.xpi` and the `.exe`.
-   The app is given the same version number.
-3. Publishes the install page (`site/`) to GitHub Pages with the latest signed add-on and the
-   `updates.json` that installed copies check (the manifest's `update_url`), so they update themselves.
+`.github/workflows/build.yml` runs on every push to `main`. The app and the add-on have their own
+version numbers and are released separately:
 
-**To release:** raise `"version"` in `manifest.json` and push. Mozilla never signs the same version twice.
+| To release… | Raise `version` in… | Release | Time |
+|---|---|---|---|
+| the desktop app | `app/Cargo.toml` | `app-v<version>` with `CaptionsPiP.exe` and `CaptionsPiP-Portable.exe` | a few minutes |
+| the add-on | `manifest.json` | `v<version>` with the Mozilla-signed `.xpi` | longer (Mozilla signs it) |
+
+Bump only the one you changed; the other isn't rebuilt or re-signed. Each run also publishes the install
+page (`site/`) to GitHub Pages with the newest add-on, the `updates.json` that installed add-ons
+check (the manifest's `update_url`) and `app.json`, which the toolbar popup uses to say a newer app
+is out. The newest app release is GitHub's "latest" release, so
+`…/releases/latest/download/CaptionsPiP.exe` always gets the newest app.
+
+The add-on is first released as a draft: if a later step fails, re-running the workflow reuses the
+signed file rather than signing again (Mozilla never signs the same version twice).
 
 **One-time setup:**
 1. Get API credentials at https://addons.mozilla.org/developers/addon/api/key/ and add them as
    repository secrets (**Settings → Secrets and variables → Actions**): `AMO_JWT_ISSUER` (the
    JWT issuer) and `AMO_JWT_SECRET` (the JWT secret).
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+3. **Settings → Actions → General → Workflow permissions: Read and write permissions.**
 
 ## Building the app yourself
 The app is Rust (`tao` window + `wry` WebView2). It draws the captions with the same

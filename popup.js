@@ -57,10 +57,10 @@ async function refresh() {
     toggle.textContent = app.open ? "Close captions window" : "Open captions window";
     if (app.error === "notInstalled") setNote("The desktop app isn't installed.", "Get it here", INSTALL_PAGE);
     else if (app.error) setNote("The desktop app stopped: " + app.error);
-    else if (app.appVersion && newer(app.addonVersion, app.appVersion)) {
+    else if (app.appVersion && app.latestAppVersion && newer(app.latestAppVersion, app.appVersion)) {
       setNote(app.appPortable
-        ? `A newer desktop app is available (${app.addonVersion}). Download it and replace your portable copy.`
-        : `A newer desktop app is available (${app.addonVersion}). Download it and run it once to update.`,
+        ? `A newer desktop app is available (${app.latestAppVersion}). Download it and replace your portable copy.`
+        : `A newer desktop app is available (${app.latestAppVersion}). Download it and run it once to update.`,
         "Download", app.appPortable ? APP_DOWNLOAD_PORTABLE : APP_DOWNLOAD);
     }
     return;

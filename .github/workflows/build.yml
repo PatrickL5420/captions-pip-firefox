@@ -2,15 +2,19 @@ name: Build and release
 
 # On every push to main:
 #   1. Build the Windows app.
-#   2. If manifest.json has a version that hasn't been released yet: have Mozilla sign
-#      the add-on (unlisted), and publish a GitHub release with the add-on and the app.
-#   3. Publish the install page (GitHub Pages) with the latest release, plus the
-#      updates.json that installed copies of the add-on check for updates.
+#   2. App: if "version" in app/Cargo.toml hasn't been released yet, publish a release
+#      "app-v<version>" with CaptionsPiP.exe and CaptionsPiP-Portable.exe. Takes a few minutes.
+#   3. Add-on: if "version" in manifest.json hasn't been released yet, have Mozilla sign it
+#      (unlisted) and publish a release "v<version>" with the .xpi. Signing can take a while.
+#      2 and 3 are independent: bump only the one you changed.
+#   4. Publish the install page (GitHub Pages) with the latest add-on and app, plus
+#      updates.json (add-on updates) and app.json (the popup's "newer app" check).
 #
 # One-time setup (see README):
 #   - Repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET, from
 #     https://addons.mozilla.org/developers/addon/api/key/
 #   - Settings > Pages > Source: "GitHub Actions"
+#   - Settings > Actions > General > Workflow permissions: "Read and write permissions"
 
 on:
   push:
@@ -36,13 +40,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Give the app the add-on's version
-        shell: bash
-        run: |
-          v=$(node -p "require('./manifest.json').version")
-          sed -i "0,/^version = .*/s//version = \"$v\"/" app/Cargo.toml
-          echo "Building CaptionsPiP $v"
-
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: app
@@ -65,9 +62,47 @@ jobs:
           path: dist/*.exe
           if-no-files-found: error
 
-  release:
-    name: Sign add-on and release
+  app-release:
+    name: Release the app
     needs: app
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this a new app version?
+        id: version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' app/Cargo.toml | head -1)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "app-v$v" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::App $v is already released. Raise \"version\" in app/Cargo.toml to publish a new one."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: windows-app
+          path: dist
+
+      - name: Publish the app release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          if ! gh release create "app-v$v" dist/CaptionsPiP.exe dist/CaptionsPiP-Portable.exe \
+              --target "$GITHUB_SHA" --latest \
+              --title "Desktop app $v" \
+              --notes "Install page: $SITE_URL/"; then
+            echo "::error::Couldn't create the release. In Settings > Actions > General > Workflow permissions, choose \"Read and write permissions\", then re-run."
+            exit 1
+          fi
+
+  addon:
+    name: Sign and release the add-on
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -137,22 +172,18 @@ jobs:
           cp "$(ls web-ext-artifacts/*.xpi | head -1)" "captions-pip-$v.xpi"
           gh release upload "v$v" "captions-pip-$v.xpi" --clobber
 
-      - uses: actions/download-artifact@v4
-        if: steps.version.outputs.new == 'true'
-        with:
-          name: windows-app
-          path: dist
-
-      - name: Publish the release
+      - name: Publish the add-on release
         if: steps.version.outputs.new == 'true'
         run: |
           v="${{ steps.version.outputs.version }}"
-          gh release upload "v$v" dist/CaptionsPiP.exe dist/CaptionsPiP-Portable.exe --clobber
-          gh release edit "v$v" --draft=false --target "$GITHUB_SHA"
+          # Not marked "latest": that stays on the newest app release, so the
+          # .../releases/latest/download/CaptionsPiP.exe links keep working.
+          gh release edit "v$v" --draft=false --latest=false --target "$GITHUB_SHA"
 
   site:
     name: Publish install page
-    needs: release
+    needs: [app-release, addon]
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
@@ -162,25 +193,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Build the site from the latest release
+      - name: Build the site from the latest releases
         run: |
-          tag=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
-          if [ -z "$tag" ]; then echo "::error::No release yet."; exit 1; fi
-          v="${tag#v}"
+          releases=$(gh release list --exclude-drafts --limit 100 --json tagName,createdAt)
+          newest() { jq -r --arg p "$1" '[.[] | select(.tagName | test($p))] | sort_by(.createdAt) | last | .tagName // empty' <<<"$releases"; }
+          addon_tag=$(newest '^v[0-9]')
+          # Before the app had its own releases, the add-on release carried the app.
+          app_tag=$(newest '^app-v'); app_tag=${app_tag:-$addon_tag}
+          if [ -z "$addon_tag" ]; then echo "::error::No add-on release yet."; exit 1; fi
+          v="${addon_tag#v}"; app_v="${app_tag#app-}"; app_v="${app_v#v}"
+          echo "Add-on $v, app $app_v"
           mkdir -p _site
           cp site/* _site/
-          gh release download "$tag" --pattern '*.xpi' --dir _release
+          gh release download "$addon_tag" --pattern '*.xpi' --dir _release
           xpi=$(ls _release/*.xpi | head -1)
           cp "$xpi" "_site/captions-pip-$v.xpi"
           cp "$xpi" _site/captions-pip.xpi
           hash=$(sha256sum "$xpi" | cut -d' ' -f1)
           id=$(node -p "require('./manifest.json').browser_specific_settings.gecko.id")
           node -e '
-            const [id, v, hash, url] = process.argv.slice(1);
+            const fs = require("fs");
+            const [id, v, hash, url, appV, appTag] = process.argv.slice(1);
             const u = { addons: { [id]: { updates: [{ version: v, update_link: `${url}/captions-pip-${v}.xpi`, update_hash: `sha256:${hash}` }] } } };
-            require("fs").writeFileSync("_site/updates.json", JSON.stringify(u, null, 2));
-          ' "$id" "$v" "$hash" "$SITE_URL"
-          cat _site/updates.json
+            fs.writeFileSync("_site/updates.json", JSON.stringify(u, null, 2));
+            const dl = `https://github.com/PatrickL5420/captions-pip-firefox/releases/download/${appTag}`;
+            fs.writeFileSync("_site/app.json", JSON.stringify({ version: appV, download: `${dl}/CaptionsPiP.exe`, portable: `${dl}/CaptionsPiP-Portable.exe` }, null, 2));
+          ' "$id" "$v" "$hash" "$SITE_URL" "$app_v" "$app_tag"
+          cat _site/updates.json _site/app.json
 
       - uses: actions/configure-pages@v5
 

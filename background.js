@@ -142,6 +142,19 @@ browser.storage.onChanged.addListener((changes, area) => {
   post({ type: "settings", settings });
 });
 
+// The newest desktop app, as published on the install page. Checked at most every
+// few hours, and only when the toolbar popup asks.
+const APP_INFO_URL = "https://patrickl5420.github.io/captions-pip-firefox/app.json";
+let appInfo = { at: 0, value: null };
+async function latestApp() {
+  if (Date.now() - appInfo.at < 6 * 3600e3) return appInfo.value;
+  try {
+    const r = await fetch(APP_INFO_URL, { cache: "no-cache", signal: AbortSignal.timeout(4000) });
+    if (r.ok) appInfo = { at: Date.now(), value: await r.json() };
+  } catch {}
+  return appInfo.value;
+}
+
 // ---------- YouTube tabs ----------
 browser.runtime.onMessage.addListener((msg, sender) => {
   const tabId = sender.tab?.id;
@@ -167,10 +180,11 @@ browser.runtime.onMessage.addListener((msg, sender) => {
     case "getTrack":
       return Promise.resolve(tabId != null ? tabs.get(tabId)?.track || null : null);
     case "appStatus":
-      return Promise.resolve({
+      return latestApp().then((latest) => ({
         open: !!port, error: lastError, mode: settings.displayMode,
-        appVersion, appPortable, addonVersion: browser.runtime.getManifest().version,
-      });
+        appVersion, appPortable, latestAppVersion: latest?.version || null,
+        addonVersion: browser.runtime.getManifest().version,
+      }));
     case "openApp":
       suppressed = false;
       openApp();
