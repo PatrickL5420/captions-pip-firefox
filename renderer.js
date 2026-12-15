@@ -155,7 +155,6 @@ function cpipCreateView(win, opts = {}) {
     #stage .ev { display: block; }
     #stage .sg { box-decoration-break: clone; -webkit-box-decoration-break: clone; }
     #stage .sg.bg { padding: 0 .22em; }
-    #stage .blk.exit { transition: opacity .2s; opacity: 0; }
 
     /* click-through: only the unlock button (top left) reacts, and only when hovered */
     #unlock { position: fixed; top: 8px; left: 8px; display: none; opacity: 0; transform: scale(.85);
@@ -657,6 +656,7 @@ function cpipCreateView(win, opts = {}) {
   }
 
   // ---------- formatted captions ----------
+  // Shown exactly as made: no animations or scrolling, lines appear and go at once.
   // YouTube's own font choices for formatted captions.
   const STAGE_FONTS = {
     1: '"Courier New", Courier, "Nimbus Mono L", "Cutive Mono", monospace',
@@ -721,11 +721,6 @@ function cpipCreateView(win, opts = {}) {
     });
   }
 
-  function animateIn(el) {
-    const kf = appearAnim();
-    if (kf) el.animate(kf, { duration: settings.animMs, easing: EASE, fill: "backwards" });
-  }
-
   function buildEvent(segs, from = 0, el = null) {
     el = el || d.createElement("span");
     el.className = "ev";
@@ -737,7 +732,6 @@ function cpipCreateView(win, opts = {}) {
       if (css.backgroundColor) span.classList.add("bg");
       Object.assign(span.style, css);
       el.appendChild(span);
-      if (from > 0) animateIn(span);
     }
     return el;
   }
@@ -764,26 +758,16 @@ function cpipCreateView(win, opts = {}) {
           buildEvent(e.segs, rec.n, rec.el); // more words appeared
           rec.n = e.segs.length;
         }
-        if (!rec) {
-          rec = { el: buildEvent(e.segs), n: e.segs.length };
-          if (!isNew) animateIn(rec.el);
-        }
+        if (!rec) rec = { el: buildEvent(e.segs), n: e.segs.length };
         if (rec.el !== cursor) blk.el.insertBefore(rec.el, cursor);
         else cursor = cursor.nextSibling;
         evs.set(e.id, rec);
       }
       for (const [id, rec] of blk.events) if (!evs.has(id)) rec.el.remove();
       blk.events = evs;
-      if (isNew) animateIn(blk.el);
       next.set(b.key, blk);
     }
-    for (const [k, blk] of stageBlocks) {
-      if (next.has(k)) continue;
-      if (settings.animMs > 0) {
-        blk.el.classList.add("exit");
-        win.setTimeout(() => blk.el.remove(), 220);
-      } else blk.el.remove();
-    }
+    for (const [k, blk] of stageBlocks) if (!next.has(k)) blk.el.remove();
     stageBlocks = next;
   }
 
