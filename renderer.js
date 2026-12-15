@@ -66,10 +66,12 @@ function cpipCreateView(win, opts = {}) {
 
     #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
            transition: padding-left .28s cubic-bezier(.2,.7,.2,1); box-sizing: border-box; }
-    body.panel #cap { padding-left: calc(var(--pw) + 4px); }
+    /* room inside the clipped area for the text outline and shadow */
+    #cap { padding: .12em .3em .22em; --capl: .3em; }
+    body.panel #cap { padding-left: calc(var(--pw) + 4px + var(--capl)); }
     #cap .line { flex: none; transition: opacity .35s ease; }
-    #cap .line.exit { position: absolute; left: 0; right: 0; pointer-events: none; }
-    body.panel #cap .line.exit { left: calc(var(--pw) + 4px); }
+    #cap .line.exit { position: absolute; left: var(--capl); right: var(--capl); pointer-events: none; }
+    body.panel #cap .line.exit { left: calc(var(--pw) + 4px + var(--capl)); }
     #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
     #cap .w { display: inline-block; }
     #cap .k { transition: opacity .18s ease; }
@@ -146,7 +148,7 @@ function cpipCreateView(win, opts = {}) {
     #panel .extra button:hover { background: rgba(255,255,255,.16); }
 
     /* formatted captions (the video's own colours, fonts and positions) */
-    #stage { position: fixed; inset: 6px 8px; pointer-events: none; display: none;
+    #stage { position: fixed; inset: 10px 14px 14px; pointer-events: none; display: none;
              transition: left .28s cubic-bezier(.2,.7,.2,1); }
     body.styled #stage { display: block; }
     body.styled #cap { visibility: hidden; }
@@ -431,7 +433,7 @@ function cpipCreateView(win, opts = {}) {
       fontWeight: s.fontWeight,
       lineHeight: s.lineHeight,
       textAlign: s.align,
-      maxHeight: s.fontSize * s.lineHeight * s.maxLines + "px",
+      maxHeight: s.fontSize * (s.lineHeight * s.maxLines + 0.34) + "px", // + the padding
       textShadow: s.outline
         ? "0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, -1px -1px 2px #000"
         : "none",
