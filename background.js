@@ -1,14 +1,30 @@
-// Captures the caption files YouTube's own player downloads (the official
-// /api/timedtext responses), passes them through untouched, and hands a copy
-// to the content script in that tab.
+// Background page: captures the caption files YouTube's player downloads,
+// keeps track of what every YouTube tab is playing, and feeds the desktop app
+// (connected through native messaging) from the tab that is playing.
 
 const TIMEDTEXT_URLS = [
   "*://www.youtube.com/api/timedtext*",
   "*://m.youtube.com/api/timedtext*",
 ];
+const HOST = "captions_pip";
 
-const key = (tabId) => `track:${tabId}`;
+const tabs = new Map(); // tabId -> { videoId, time, paused, rate, track, fallback }
+let settings = { ...CPIP_DEFAULTS };
+let port = null;        // connection to the desktop app
+let source = null;      // the tab whose captions the app shows
+let suppressed = false; // the user closed the app; don't reopen it until they ask
+let lastError = "";     // "notInstalled" or an error message
+let sent = { trackId: undefined, status: undefined, fallback: undefined };
 
+cpipSettingsStore.load().then((s) => { settings = s; });
+
+function tabState(tabId) {
+  let s = tabs.get(tabId);
+  if (!s) tabs.set(tabId, (s = { videoId: null, time: 0, paused: true, rate: 1, track: null, fallback: [] }));
+  return s;
+}
+
+// ---------- caption files ----------
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {
     if (details.tabId < 0) return;
@@ -20,7 +36,7 @@ browser.webRequest.onBeforeRequest.addListener(
     };
     filter.onstop = () => {
       filter.close();
-      deliver(details, chunks);
+      onCaptionFile(details, chunks);
     };
     filter.onerror = () => {};
   },
@@ -28,7 +44,7 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
-async function deliver(details, chunks) {
+function onCaptionFile(details, chunks) {
   const decoder = new TextDecoder("utf-8");
   let body = "";
   for (const c of chunks) body += decoder.decode(c, { stream: true });
@@ -36,31 +52,146 @@ async function deliver(details, chunks) {
   if (!body.trim()) return;
 
   const u = new URL(details.url);
+  const p = (k) => u.searchParams.get(k);
+  let events;
+  try { events = Captions.parse(body); } catch (e) { console.warn("[Captions PiP] unreadable caption file", e); return; }
+  if (!events.length || !p("v")) return;
+
   const track = {
-    videoId: u.searchParams.get("v"),
-    lang: u.searchParams.get("lang"),
-    tlang: u.searchParams.get("tlang"),
-    kind: u.searchParams.get("kind"), // "asr" = auto-generated
-    body,
-    receivedAt: Date.now(),
+    id: [p("v"), p("lang"), p("tlang"), p("kind"), Date.now()].join("|"),
+    videoId: p("v"),
+    label: (p("tlang") ? `${p("lang")}→${p("tlang")}` : p("lang") || "") + (p("kind") === "asr" ? " (auto)" : ""),
+    events,
   };
-  await browser.storage.session.set({ [key(details.tabId)]: track });
+  tabState(details.tabId).track = track;
   browser.tabs.sendMessage(details.tabId, { type: "track", track }).catch(() => {});
+  if (details.tabId === source) pushAll();
 }
 
+// ---------- the desktop app ----------
+function post(msg) {
+  try { port?.postMessage(msg); } catch (e) { console.warn("[Captions PiP]", e); }
+}
+
+function currentTrack() {
+  const st = source != null && tabs.get(source);
+  return st && st.track && st.track.videoId === st.videoId ? st.track : null;
+}
+
+function pushAll() {
+  if (!port) return;
+  const st = source != null ? tabs.get(source) : null;
+  const track = currentTrack();
+  if ((track?.id ?? null) !== sent.trackId) {
+    sent.trackId = track?.id ?? null;
+    post({ type: "track", track: track && { id: track.id, label: track.label, events: track.events } });
+  }
+  const fallback = st && !track ? st.fallback : [];
+  const fb = fallback.join("\n");
+  if (fb !== sent.fallback) { sent.fallback = fb; post({ type: "fallback", lines: fallback }); }
+  const status = !st || !st.videoId ? "Play a YouTube video" : track ? "" : "Waiting for captions: turn on CC in the player";
+  if (status !== sent.status) { sent.status = status; post({ type: "status", text: status }); }
+  if (st) post({ type: "playback", time: st.time, paused: st.paused, rate: st.rate });
+}
+
+function openApp() {
+  if (port || settings.displayMode !== "app") return;
+  try {
+    port = browser.runtime.connectNative(HOST);
+  } catch (e) {
+    lastError = e.message;
+    return;
+  }
+  lastError = "";
+  sent = { trackId: undefined, status: undefined, fallback: undefined };
+  const thisPort = port;
+  port.onMessage.addListener(onAppMessage);
+  port.onDisconnect.addListener((p) => {
+    if (port !== thisPort) return;
+    port = null;
+    const err = p.error?.message || "";
+    if (/no such native application|not found|manifest/i.test(err)) lastError = "notInstalled";
+    else if (err && !/exited/i.test(err)) lastError = err;
+    // Either way, the window is gone: don't pop it straight back up.
+    suppressed = true;
+  });
+  post({ type: "settings", settings });
+  pushAll();
+}
+
+function closeApp() {
+  suppressed = true;
+  const p = port;
+  port = null;
+  p?.disconnect(); // the browser ends the app when the connection closes
+}
+
+function onAppMessage(m) {
+  if (m?.type === "setting" && m.key in CPIP_DEFAULTS) cpipSettingsStore.save({ [m.key]: m.value });
+  else if (m?.type === "reset") cpipSettingsStore.reset();
+  else if (m?.type === "control" && source != null) browser.tabs.sendMessage(source, { type: "control", ctl: m.ctl }).catch(() => {});
+}
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  for (const [k, v] of Object.entries(changes)) if (k in CPIP_DEFAULTS) settings[k] = v.newValue ?? CPIP_DEFAULTS[k];
+  if (settings.displayMode !== "app" && port) closeApp();
+  post({ type: "settings", settings });
+});
+
+// ---------- YouTube tabs ----------
 browser.runtime.onMessage.addListener((msg, sender) => {
-  if (msg?.type === "getTrack" && sender.tab) {
-    const k = key(sender.tab.id);
-    return browser.storage.session.get(k).then((r) => r[k] || null);
+  const tabId = sender.tab?.id;
+  switch (msg?.type) {
+    case "playback": {
+      if (tabId == null) return;
+      const st = tabState(tabId);
+      const videoChanged = st.videoId !== msg.videoId;
+      Object.assign(st, { videoId: msg.videoId, time: msg.time, paused: msg.paused, rate: msg.rate });
+      if (videoChanged) st.fallback = [];
+      // The app follows whichever tab started playing most recently.
+      if (source == null || (!msg.paused && source !== tabId)) source = tabId;
+      if (!msg.paused && msg.videoId && settings.displayMode === "app" && settings.autoOpen && !suppressed) openApp();
+      if (tabId === source) pushAll();
+      return;
+    }
+    case "fallback": {
+      if (tabId == null) return;
+      tabState(tabId).fallback = msg.lines || [];
+      if (tabId === source) pushAll();
+      return;
+    }
+    case "getTrack":
+      return Promise.resolve(tabId != null ? tabs.get(tabId)?.track || null : null);
+    case "appStatus":
+      return Promise.resolve({ open: !!port, error: lastError, mode: settings.displayMode });
+    case "openApp":
+      suppressed = false;
+      openApp();
+      return Promise.resolve({ open: !!port, error: lastError });
+    case "closeApp":
+      closeApp();
+      return Promise.resolve({ open: false });
   }
 });
 
 browser.tabs.onRemoved.addListener((tabId) => {
-  browser.storage.session.remove(key(tabId));
+  tabs.delete(tabId);
+  if (source === tabId) {
+    source = null;
+    // Hand over to another YouTube tab if there is one.
+    for (const [id, st] of tabs) if (st.videoId) { source = id; break; }
+    pushAll();
+  }
 });
 
 browser.commands.onCommand.addListener(async (command) => {
   if (command !== "toggle-dock") return;
+  if (settings.displayMode === "app") {
+    if (port) closeApp();
+    else { suppressed = false; openApp(); }
+    return;
+  }
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (tab) browser.tabs.sendMessage(tab.id, { type: "toggleDock" }).catch(() => {});
 });

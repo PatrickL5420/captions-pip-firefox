@@ -2,11 +2,12 @@ html.cpip-hide-page .ytp-caption-window-container {
   opacity: 0 !important;
 }
 
+/* Small panel on the YouTube page, used only in "Browser pop-out" mode. */
 #cpip-dock {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  width: 420px;
+  width: 320px;
   z-index: 2147483647;
   background: #1f1f23;
   color: #eee;
@@ -15,14 +16,7 @@ html.cpip-hide-page .ytp-caption-window-container {
   font: 13px/1.4 system-ui, sans-serif;
   overflow: hidden;
 }
-#cpip-dock .cpip-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px 6px 12px;
-  cursor: move;
-  user-select: none;
-}
+#cpip-dock .cpip-bar { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 12px; }
 #cpip-dock .cpip-title { flex: 1; font-weight: 600; }
 #cpip-dock .cpip-btn {
   background: #34343a;
@@ -34,19 +28,8 @@ html.cpip-hide-page .ytp-caption-window-container {
   cursor: pointer;
 }
 #cpip-dock .cpip-btn:hover { background: #4a4a52; }
-#cpip-dock .cpip-hint { padding: 0 12px 8px; color: #bbb; }
-#cpip-dock .cpip-video { display: block; width: 100%; background: #000; }
-#cpip-dock .cpip-status {
-  padding: 6px 12px;
-  color: #999;
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Shrunk, but still rendered so the Picture-in-Picture window keeps updating. */
-#cpip-dock.cpip-min { width: 220px; }
-#cpip-dock.cpip-min .cpip-hint,
-#cpip-dock.cpip-min .cpip-status { display: none; }
 #cpip-dock .cpip-primary { background: #3d6ae0; font-weight: 600; }
 #cpip-dock .cpip-primary:hover { background: #5580f0; }
+#cpip-dock .cpip-hint { padding: 0 12px 10px; color: #bbb; }
+#cpip-dock.cpip-min { width: 200px; }
+#cpip-dock.cpip-min .cpip-hint { display: none; }

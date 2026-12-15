@@ -1,0 +1,48 @@
+// Glue between the desktop window (Rust, via window.ipc) and the caption view.
+(() => {
+  const ipc = (s) => window.ipc.postMessage(s);
+  const send = (obj) => ipc(JSON.stringify(obj));
+
+  const view = cpipCreateView(window, {
+    transparent: true,
+    onSetting: (key, value) => send(key === null ? { type: "reset" } : { type: "setting", key, value }),
+    onControl: (ctl) => send({ type: "control", ctl }),
+    onPanel: (open) => ipc(open ? "panel:open" : "panel:close"),
+    panelButtons: [{ label: "Close captions window", onClick: () => ipc("quit") }],
+  });
+  view.setStatus("Waiting for a YouTube video…");
+
+  // Messages from the extension.
+  window.__host = (m) => {
+    switch (m.type) {
+      case "settings": view.setSettings(m.settings); break;
+      case "track": view.setTrack(m.track); break;
+      case "playback": view.setPlayback(m); break;
+      case "fallback": view.setFallback(m.lines || []); break;
+      case "status": view.setStatus(m.text || ""); break;
+    }
+  };
+
+  // Borderless window: drag it from anywhere, resize it from its edges.
+  const EDGE = 8;
+  const edgeAt = (e) => {
+    const w = window.innerWidth, h = window.innerHeight;
+    const v = e.clientY < EDGE ? "n" : e.clientY > h - EDGE ? "s" : "";
+    const hz = e.clientX < EDGE ? "w" : e.clientX > w - EDGE ? "e" : "";
+    return v + hz;
+  };
+  const CURSORS = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" };
+  const interactive = (el) => el.closest("button, input, select, label, #panel");
+
+  document.addEventListener("mousemove", (e) => {
+    const dir = interactive(e.target) ? "" : edgeAt(e);
+    document.body.style.cursor = dir ? CURSORS[dir] : document.body.classList.contains("ui") ? "move" : "";
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (e.button !== 0 || interactive(e.target)) return;
+    const dir = edgeAt(e);
+    ipc(dir ? "resize:" + dir : "drag");
+  });
+
+  ipc("ready");
+})();

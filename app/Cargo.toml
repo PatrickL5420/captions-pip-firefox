@@ -1,0 +1,20 @@
+[package]
+name = "captions-pip-app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+serde_json = "1.0.157"
+tao = "0.38.0"
+wry = "0.58.2"
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.101.0", features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation"] }
+winreg = "0.56.0"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

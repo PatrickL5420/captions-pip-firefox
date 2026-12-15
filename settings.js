@@ -2,6 +2,8 @@
 // and the settings panel inside the pop-out captions window.
 
 const CPIP_DEFAULTS = {
+  displayMode: "app",
+  autoOpen: true,
   fontFamily: "system-ui",
   fontSize: 40,
   fontWeight: 600,
@@ -10,7 +12,8 @@ const CPIP_DEFAULTS = {
   align: "center",
   textColor: "#ffffff",
   bgColor: "#000000",
-  outline: false,
+  bgOpacity: 0,
+  outline: true,
   appearAnim: "fade",
   animMs: 250,
   smoothScroll: true,
@@ -58,6 +61,8 @@ const CPIP_ANIMS = [
 ];
 
 const CPIP_FIELDS = [
+  { key: "displayMode", label: "Show in", type: "select", options: [["app", "Desktop app"], ["browser", "Browser pop-out"]] },
+  { key: "autoOpen", label: "Open the desktop app when a video plays", type: "checkbox" },
   { key: "fontFamily", label: "Font", type: "font" },
   { key: "fontSize", label: "Size", type: "range", min: 12, max: 120, step: 1, unit: "px" },
   { key: "fontWeight", label: "Weight", type: "select", options: [[300, "Light"], [400, "Regular"], [600, "Semibold"], [700, "Bold"], [900, "Black"]] },
@@ -66,6 +71,7 @@ const CPIP_FIELDS = [
   { key: "align", label: "Align", type: "select", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]] },
   { key: "textColor", label: "Text", type: "color" },
   { key: "bgColor", label: "Background", type: "color" },
+  { key: "bgOpacity", label: "Bg. opacity (app)", type: "range", min: 0, max: 100, step: 5, unit: "%" },
   { key: "outline", label: "Text outline", type: "checkbox" },
   { key: "appearAnim", label: "Appear", type: "select", options: CPIP_ANIMS },
   { key: "animMs", label: "Anim. speed", type: "range", min: 0, max: 800, step: 10, unit: "ms" },

@@ -1,0 +1,258 @@
+// Captions PiP desktop window.
+//
+// Started by Firefox/Zen through native messaging: messages arrive on stdin and
+// go out on stdout, each as a 4-byte little-endian length followed by UTF-8 JSON.
+// The window is borderless, transparent and always on top; the captions are
+// drawn by the same renderer the extension uses (renderer.js), in WebView2.
+//
+// Double-clicking the .exe (no arguments) installs it instead: it copies itself
+// to %LOCALAPPDATA%\CaptionsPiP and registers itself with the browser.
+// "CaptionsPiP.exe --uninstall" removes it again.
+
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod install;
+
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use tao::window::{ResizeDirection, WindowBuilder};
+use wry::WebViewBuilder;
+
+const SETTINGS_JS: &str = include_str!("../../settings.js");
+const CAPTIONS_JS: &str = include_str!("../../captions.js");
+const RENDERER_JS: &str = include_str!("../../renderer.js");
+const APP_JS: &str = include_str!("app.js");
+
+enum UserEvent {
+    FromBrowser(String),
+    BrowserGone,
+    Ipc(String),
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The browser passes the manifest path and the extension ID as arguments.
+    let from_browser = args.iter().any(|a| a.ends_with(".json") || a.starts_with('{'));
+    if !from_browser {
+        install::run(args.first().map(String::as_str) == Some("--uninstall"));
+        return;
+    }
+    run_window();
+}
+
+fn page_html() -> String {
+    [
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Captions</title></head><body><script>",
+        SETTINGS_JS,
+        "</script><script>",
+        CAPTIONS_JS,
+        "</script><script>",
+        RENDERER_JS,
+        "</script><script>",
+        APP_JS,
+        "</script></body></html>",
+    ]
+    .concat()
+}
+
+fn write_message(out: &Mutex<std::io::Stdout>, json: &str) {
+    let mut out = out.lock().unwrap();
+    let bytes = json.as_bytes();
+    let _ = out.write_all(&(bytes.len() as u32).to_le_bytes());
+    let _ = out.write_all(bytes);
+    let _ = out.flush();
+}
+
+/// Saved window position and size (physical pixels), in %LOCALAPPDATA%\CaptionsPiP\window.txt
+fn load_geometry() -> Option<(i32, i32, u32, u32)> {
+    let text = std::fs::read_to_string(install::data_dir()?.join("window.txt")).ok()?;
+    let v: Vec<i64> = text.split_whitespace().filter_map(|s| s.parse().ok()).collect();
+    if v.len() != 4 || v[2] < 100 || v[3] < 40 {
+        return None;
+    }
+    Some((v[0] as i32, v[1] as i32, v[2] as u32, v[3] as u32))
+}
+
+fn save_geometry(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) {
+    if let Some(dir) = install::data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("window.txt"), format!("{} {} {} {}", pos.x, pos.y, size.width, size.height));
+    }
+}
+
+fn run_window() {
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let out = Arc::new(Mutex::new(std::io::stdout()));
+
+    // Read messages from the browser on a separate thread.
+    let proxy = event_loop.create_proxy();
+    std::thread::spawn(move || {
+        let mut stdin = std::io::stdin().lock();
+        loop {
+            let mut len = [0u8; 4];
+            if stdin.read_exact(&mut len).is_err() {
+                break;
+            }
+            let mut buf = vec![0u8; u32::from_le_bytes(len) as usize];
+            if stdin.read_exact(&mut buf).is_err() {
+                break;
+            }
+            if proxy.send_event(UserEvent::FromBrowser(String::from_utf8_lossy(&buf).into_owned())).is_err() {
+                return;
+            }
+        }
+        let _ = proxy.send_event(UserEvent::BrowserGone); // the browser closed the connection
+    });
+
+    let mut builder = WindowBuilder::new()
+        .with_title("Captions")
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_always_on_top(true)
+        .with_visible(false)
+        .with_focused(false)
+        .with_min_inner_size(LogicalSize::new(240.0, 60.0));
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        builder = builder.with_undecorated_shadow(false).with_skip_taskbar(true);
+    }
+
+    // Restore the last position if it is still on a screen; otherwise bottom centre.
+    let monitors: Vec<_> = event_loop.available_monitors().collect();
+    let on_screen = |x: i32, y: i32| {
+        monitors.iter().any(|m| {
+            let (p, s) = (m.position(), m.size());
+            x >= p.x - 50 && y >= p.y - 50 && x < p.x + s.width as i32 - 50 && y < p.y + s.height as i32 - 50
+        })
+    };
+    match load_geometry() {
+        Some((x, y, w, h)) if on_screen(x, y) => {
+            builder = builder.with_position(PhysicalPosition::new(x, y)).with_inner_size(PhysicalSize::new(w, h));
+        }
+        _ => {
+            builder = builder.with_inner_size(LogicalSize::new(760.0, 190.0));
+            if let Some(m) = event_loop.primary_monitor() {
+                let scale = m.scale_factor();
+                let (w, h) = ((760.0 * scale) as i32, (190.0 * scale) as i32);
+                let (p, s) = (m.position(), m.size());
+                builder = builder.with_position(PhysicalPosition::new(
+                    p.x + (s.width as i32 - w) / 2,
+                    p.y + s.height as i32 - h - (110.0 * scale) as i32,
+                ));
+            }
+        }
+    }
+    let window = builder.build(&event_loop).expect("could not create the window");
+
+    let ipc_proxy = event_loop.create_proxy();
+    let webview_builder = WebViewBuilder::new()
+        .with_transparent(true)
+        .with_focused(false)
+        .with_accept_first_mouse(true)
+        .with_devtools(cfg!(debug_assertions))
+        .with_html(page_html())
+        .with_ipc_handler(move |req| {
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
+        });
+    // Linux is only used for testing; there the web view goes inside the GTK window.
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        webview_builder.build_gtk(window.default_vbox().expect("no GTK container"))
+    };
+    #[cfg(not(target_os = "linux"))]
+    let webview = webview_builder.build(&window);
+    let webview = webview.expect("could not create the web view");
+
+    let mut ready = false;
+    let mut pending: Vec<String> = Vec::new();
+    let mut panel_restore: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> = None;
+    let mut save_at: Option<Instant> = None;
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = match save_at {
+            Some(t) => ControlFlow::WaitUntil(t),
+            None => ControlFlow::Wait,
+        };
+        match event {
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
+                if panel_restore.is_none() {
+                    if let Ok(pos) = window.outer_position() {
+                        save_geometry(pos, window.inner_size());
+                    }
+                }
+                save_at = None;
+                *control_flow = ControlFlow::Wait;
+            }
+            Event::WindowEvent { event: WindowEvent::Moved(_) | WindowEvent::Resized(_), .. } => {
+                // Save the geometry shortly after moving/resizing stops.
+                let t = Instant::now() + Duration::from_millis(600);
+                save_at = Some(t);
+                *control_flow = ControlFlow::WaitUntil(t);
+            }
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(UserEvent::BrowserGone) => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(UserEvent::FromBrowser(json)) => {
+                if ready {
+                    let _ = webview.evaluate_script(&format!("window.__host({json})"));
+                } else {
+                    pending.push(json);
+                }
+            }
+            Event::UserEvent(UserEvent::Ipc(msg)) => {
+                if msg.starts_with('{') {
+                    write_message(&out, &msg); // settings changes and playback controls go to the browser
+                } else if msg == "ready" {
+                    ready = true;
+                    for json in pending.drain(..) {
+                        let _ = webview.evaluate_script(&format!("window.__host({json})"));
+                    }
+                    window.set_visible(true);
+                } else if msg == "drag" {
+                    let _ = window.drag_window();
+                } else if let Some(dir) = msg.strip_prefix("resize:") {
+                    let dir = match dir {
+                        "n" => ResizeDirection::North,
+                        "s" => ResizeDirection::South,
+                        "e" => ResizeDirection::East,
+                        "w" => ResizeDirection::West,
+                        "ne" => ResizeDirection::NorthEast,
+                        "nw" => ResizeDirection::NorthWest,
+                        "se" => ResizeDirection::SouthEast,
+                        _ => ResizeDirection::SouthWest,
+                    };
+                    let _ = window.drag_resize_window(dir);
+                } else if msg == "panel:open" && panel_restore.is_none() {
+                    // Grow the window for the settings panel, keeping its bottom edge in place.
+                    if let Ok(pos) = window.outer_position() {
+                        let size = window.inner_size();
+                        let scale = window.scale_factor();
+                        let need = PhysicalSize::new(
+                            size.width.max((420.0 * scale) as u32),
+                            size.height.max((560.0 * scale) as u32),
+                        );
+                        panel_restore = Some((pos, size));
+                        let y = (pos.y - (need.height as i32 - size.height as i32)).max(0);
+                        window.set_outer_position(PhysicalPosition::new(pos.x, y));
+                        window.set_inner_size(need);
+                    }
+                } else if msg == "panel:close" {
+                    if let Some((pos, size)) = panel_restore.take() {
+                        window.set_inner_size(size);
+                        window.set_outer_position(pos);
+                    }
+                } else if msg == "quit" {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            _ => {}
+        }
+    });
+}

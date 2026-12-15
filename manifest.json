@@ -1,8 +1,8 @@
 {
-  "manifest_version": 3,
+  "manifest_version": 2,
   "name": "Captions PiP",
-  "version": "0.4.0",
-  "description": "Shows only a YouTube video's official captions in an always-on-top Picture-in-Picture window.",
+  "version": "0.5.0",
+  "description": "Shows only a YouTube video's official captions in an always-on-top window: a transparent desktop app, or a browser pop-out.",
   "browser_specific_settings": {
     "gecko": {
       "id": "{6f929630-0afc-49fc-b257-5ed3e4ade00c}",
@@ -11,18 +11,26 @@
     }
   },
   "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" },
-  "permissions": ["webRequest", "webRequestBlocking", "webRequestFilterResponse", "storage"],
-  "host_permissions": ["*://*.youtube.com/*"],
-  "background": { "scripts": ["background.js"] },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "nativeMessaging",
+    "*://*.youtube.com/*"
+  ],
+  "background": {
+    "scripts": ["settings.js", "captions.js", "background.js"],
+    "persistent": true
+  },
   "content_scripts": [
     {
       "matches": ["*://www.youtube.com/*", "*://m.youtube.com/*"],
-      "js": ["settings.js", "captions.js", "content.js"],
+      "js": ["settings.js", "captions.js", "renderer.js", "content.js"],
       "css": ["content.css"],
       "run_at": "document_start"
     }
   ],
-  "action": {
+  "browser_action": {
     "default_title": "Captions PiP",
     "default_popup": "popup.html",
     "default_icon": "icons/icon.svg"
@@ -30,7 +38,7 @@
   "commands": {
     "toggle-dock": {
       "suggested_key": { "default": "Alt+Shift+C" },
-      "description": "Show or hide the captions window on the current YouTube tab"
+      "description": "Open or close the captions window"
     }
   }
 }
