@@ -18,7 +18,11 @@
   cpipSettingsStore.load().then((s) => { settings = s; applySettings(); });
   browser.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
-    for (const [k, v] of Object.entries(changes)) if (k in CPIP_DEFAULTS) settings[k] = v.newValue ?? CPIP_DEFAULTS[k];
+    for (const [k, v] of Object.entries(changes)) {
+    if (v.newValue !== undefined) settings[k] = v.newValue;
+    else if (k in CPIP_DEFAULTS) settings[k] = CPIP_DEFAULTS[k];
+    else delete settings[k];
+  }
     applySettings();
   });
 

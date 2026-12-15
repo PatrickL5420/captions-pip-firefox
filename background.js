@@ -132,14 +132,18 @@ function closeApp() {
 
 function onAppMessage(m) {
   if (m?.type === "hello") { appVersion = String(m.version || ""); appPortable = !!m.portable; }
-  else if (m?.type === "setting" && m.key in CPIP_DEFAULTS) cpipSettingsStore.save({ [m.key]: m.value });
+  else if (m?.type === "setting" && typeof m.key === "string") cpipSettingsStore.save({ [m.key]: m.value });
   else if (m?.type === "reset") cpipSettingsStore.reset();
   else if (m?.type === "control" && source != null) browser.tabs.sendMessage(source, { type: "control", ctl: m.ctl, at: m.at }).catch(() => {});
 }
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== "local") return;
-  for (const [k, v] of Object.entries(changes)) if (k in CPIP_DEFAULTS) settings[k] = v.newValue ?? CPIP_DEFAULTS[k];
+  for (const [k, v] of Object.entries(changes)) {
+    if (v.newValue !== undefined) settings[k] = v.newValue;
+    else if (k in CPIP_DEFAULTS) settings[k] = CPIP_DEFAULTS[k];
+    else delete settings[k];
+  }
   if (settings.displayMode !== "app" && port) closeApp();
   post({ type: "settings", settings });
 });

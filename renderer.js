@@ -67,12 +67,14 @@ function cpipCreateView(win, opts = {}) {
     #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
            transition: padding-left .28s cubic-bezier(.2,.7,.2,1); box-sizing: border-box; }
     /* room inside the clipped area for the text outline and shadow */
-    #cap { padding: .12em .3em .22em; --capl: .3em; }
+    /* (no room at the top: that would show the bottom of the line scrolled away above) */
+    #cap { padding: 0 .3em .22em; --capl: .3em; }
     body.panel #cap { padding-left: calc(var(--pw) + var(--capl)); }
     #cap .line { flex: none; transition: opacity .35s ease; }
     #cap .line.exit { position: absolute; left: var(--capl); right: var(--capl); pointer-events: none; }
     body.panel #cap .line.exit { left: calc(var(--pw) + var(--capl)); }
-    #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
+    #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; box-sizing: border-box;
+                  background: var(--hl, transparent); padding: 0 var(--hlpad, 0); border-radius: .12em; }
     #cap .w { display: inline-block; }
     #cap .k { transition: opacity .18s ease; }
     #cap .k:not(.on) { opacity: .38; }
@@ -425,6 +427,9 @@ function cpipCreateView(win, opts = {}) {
     const s = settings;
     const alpha = opts.transparent ? Math.max(0, Math.min(100, s.bgOpacity)) / 100 : 1;
     d.body.style.background = hexToRgba(s.bgColor, alpha);
+    const hl = Math.max(0, Math.min(100, Number(s.hlOpacity) || 0)) / 100;
+    cap.style.setProperty("--hl", hl ? hexToRgba(s.hlColor || "#000000", hl) : "transparent");
+    cap.style.setProperty("--hlpad", hl ? ".25em" : "0");
     statusEl.style.color = s.textColor;
     Object.assign(cap.style, {
       color: s.textColor,
@@ -433,7 +438,7 @@ function cpipCreateView(win, opts = {}) {
       fontWeight: s.fontWeight,
       lineHeight: s.lineHeight,
       textAlign: s.align,
-      maxHeight: s.fontSize * (s.lineHeight * s.maxLines + 0.34) + "px", // + the padding
+      maxHeight: s.fontSize * (s.lineHeight * s.maxLines + 0.22) + "px", // + the bottom padding
       textShadow: s.outline
         ? "0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, -1px -1px 2px #000"
         : "none",
@@ -696,14 +701,17 @@ function cpipCreateView(win, opts = {}) {
     if (st.sz && st.sz !== 100) css.fontSize = (1 + (st.sz / 100 - 1) / 4) + "em";
     if (st.of === 0) { css.verticalAlign = "sub"; css.fontSize = ".7em"; }
     if (st.of === 2) { css.verticalAlign = "super"; css.fontSize = ".7em"; }
-    if (st.bc || st.bo != null) css.backgroundColor = rgba(st.bc || "#080808", st.bo ?? 191);
+    const authorBg = !!(st.bc || st.bo != null);
+    const hl = Math.max(0, Math.min(100, Number(s.hlOpacity) || 0)) / 100;
+    if (authorBg) css.backgroundColor = rgba(st.bc || "#080808", st.bo ?? 191);
+    else if (hl) css.backgroundColor = hexToRgba(s.hlColor || "#000000", hl); // the user's highlight
     const ec = st.ec || "#000000";
     switch (st.et) {
       case 1: css.textShadow = `.06em .06em 0 ${ec}, .03em .03em 0 ${ec}`; break; // hard shadow
       case 2: css.textShadow = `-.03em -.03em 0 ${ec}, .03em .03em 0 #ffffff88`; break; // bevel
       case 3: css.textShadow = `0 0 .06em ${ec}, 0 0 .06em ${ec}, 0 0 .06em ${ec}, 0 0 .06em ${ec}`; break; // outline
       case 4: css.textShadow = `.04em .04em .12em ${ec}, .02em .02em .08em ${ec}`; break; // soft shadow
-      default: css.textShadow = s.outline && !css.backgroundColor
+      default: css.textShadow = s.outline && !authorBg
         ? "0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000, -1px -1px 2px #000" : "none";
     }
     return css;

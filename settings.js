@@ -14,6 +14,8 @@ const CPIP_DEFAULTS = {
   bgColor: "#000000",
   bgOpacity: 0,
   outline: true,
+  hlColor: "#000000",
+  hlOpacity: 0,
   appearAnim: "fade",
   animMs: 250,
   smoothScroll: true,
@@ -76,7 +78,9 @@ const CPIP_FIELDS = [
   { group: "look", key: "videoStyle", label: "Use the video's own formatting", type: "checkbox", hint: "For captions made with colours, fonts and positions (e.g. Tom Scott's). Anything they don't set uses your settings." },
   { group: "look", key: "textColor", label: "Text colour", type: "color" },
   { group: "look", key: "outline", label: "Text outline", type: "checkbox" },
-  { group: "look", key: "bgColor", label: "Background", type: "color" },
+  { group: "look", key: "hlColor", label: "Text highlight", type: "color" },
+  { group: "look", key: "hlOpacity", label: "Text highlight opacity", type: "range", min: 0, max: 100, step: 5, unit: "%", hint: "A box behind each line of text. 0% turns it off." },
+  { group: "look", key: "bgColor", label: "Window background", type: "color" },
   { group: "look", key: "bgOpacity", label: "Background opacity", type: "range", min: 0, max: 100, step: 5, unit: "%", hint: "Desktop app only. 0% lets the desktop show through." },
   { group: "look", key: "fadeOld", label: "Fade older lines", type: "checkbox" },
   { group: "look", key: "karaoke", label: "Karaoke", type: "checkbox", hint: "Light up words as they're spoken." },
@@ -94,11 +98,17 @@ const CPIP_FIELDS = [
 ];
 
 // Settings are saved in the add-on's local storage (on this computer only).
+// Settings this add-on doesn't know yet (added by a newer desktop app) are kept
+// too, as long as they look like settings: a short name and a simple value.
 const cpipSettingsStore = {
-  pick(o) { return Object.fromEntries(Object.entries(o || {}).filter(([k]) => k in CPIP_DEFAULTS)); },
+  ok([k, v]) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(k)) return false;
+    return typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && v.length <= 200);
+  },
+  pick(o) { return Object.fromEntries(Object.entries(o || {}).filter((e) => this.ok(e))); },
   async load() { return { ...CPIP_DEFAULTS, ...this.pick(await browser.storage.local.get(null)) }; },
   save(obj) { return browser.storage.local.set(this.pick(obj)); },
-  reset() { return this.save(CPIP_DEFAULTS); },
+  async reset() { await browser.storage.local.clear(); return this.save(CPIP_DEFAULTS); },
 };
 
 function cpipFontStack(name) {

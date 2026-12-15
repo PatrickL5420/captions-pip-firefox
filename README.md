@@ -85,7 +85,9 @@ version numbers and are released separately:
 | the desktop app | `app/Cargo.toml` | `app-v<version>` with `CaptionsPiP.exe` and `CaptionsPiP-Portable.exe` | a few minutes |
 | the add-on | `manifest.json` | `v<version>` with the Mozilla-signed `.xpi` | longer (Mozilla signs it) |
 
-Bump only the one you changed; the other isn't rebuilt or re-signed. Each run also publishes the install
+Bump only the one you changed; the other isn't rebuilt or re-signed. The add-on passes the app the
+original caption file and saves any setting the app sends, so new caption features and new settings
+in the app's drawer only need an app release. Each run also publishes the install
 page (`site/`) to GitHub Pages with the newest add-on, the `updates.json` that installed add-ons
 check (the manifest's `update_url`) and `app.json`, which the toolbar popup uses to say a newer app
 is out. The newest app release is GitHub's "latest" release, so
