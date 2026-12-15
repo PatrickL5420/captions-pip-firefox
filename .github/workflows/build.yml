@@ -1,0 +1,171 @@
+name: Build and release
+
+# On every push to main:
+#   1. Build the Windows app.
+#   2. If manifest.json has a version that hasn't been released yet: have Mozilla sign
+#      the add-on (unlisted), and publish a GitHub release with the add-on and the app.
+#   3. Publish the install page (GitHub Pages) with the latest release, plus the
+#      updates.json that installed copies of the add-on check for updates.
+#
+# One-time setup (see README):
+#   - Repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET, from
+#     https://addons.mozilla.org/developers/addon/api/key/
+#   - Settings > Pages > Source: "GitHub Actions"
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: build-and-release
+  cancel-in-progress: false
+
+env:
+  SITE_URL: https://patrickl5420.github.io/captions-pip-firefox
+
+jobs:
+  app:
+    name: Build Windows app
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Give the app the add-on's version
+        shell: bash
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          sed -i "0,/^version = .*/s//version = \"$v\"/" app/Cargo.toml
+          echo "Building CaptionsPiP $v"
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app
+
+      - name: Build
+        working-directory: app
+        run: cargo build --release
+
+      - name: Collect
+        shell: bash
+        run: mkdir -p dist && cp app/target/release/captions-pip-app.exe dist/CaptionsPiP.exe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-app
+          path: dist/CaptionsPiP.exe
+          if-no-files-found: error
+
+  release:
+    name: Sign add-on and release
+    needs: app
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Is this a new version?
+        id: version
+        run: |
+          v=$(node -p "require('./manifest.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" >/dev/null 2>&1; then
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Version $v is already released. Raise \"version\" in manifest.json to publish a new one."
+          else
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the signing keys
+        if: steps.version.outputs.new == 'true'
+        env:
+          ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$ISSUER" ] || [ -z "$SECRET" ]; then
+            echo "::error::Add the repository secrets AMO_JWT_ISSUER and AMO_JWT_SECRET (see README) so the add-on can be signed."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          node-version: 22
+
+      - name: Lint the add-on
+        if: steps.version.outputs.new == 'true'
+        run: npx --yes web-ext@8 lint --self-hosted --ignore-files README.md ".github/**" "app/**" "site/**" "dist/**"
+
+      - name: Sign the add-on (unlisted)
+        if: steps.version.outputs.new == 'true'
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: >
+          npx --yes web-ext@8 sign
+          --channel=unlisted
+          --approval-timeout=1800000
+          --ignore-files README.md .gitignore ".github/**" "app/**" "site/**" "dist/**"
+
+      - uses: actions/download-artifact@v4
+        if: steps.version.outputs.new == 'true'
+        with:
+          name: windows-app
+          path: dist
+
+      - name: Publish the release
+        if: steps.version.outputs.new == 'true'
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          cp "$(ls web-ext-artifacts/*.xpi | head -1)" "dist/captions-pip-$v.xpi"
+          gh release create "v$v" "dist/captions-pip-$v.xpi" dist/CaptionsPiP.exe \
+            --target "$GITHUB_SHA" \
+            --title "Captions PiP $v" \
+            --notes "Install page: $SITE_URL/"
+
+  site:
+    name: Publish install page
+    needs: release
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the site from the latest release
+        run: |
+          tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          if [ -z "$tag" ]; then echo "::error::No release yet."; exit 1; fi
+          v="${tag#v}"
+          mkdir -p _site
+          cp site/* _site/
+          gh release download "$tag" --pattern '*.xpi' --dir _release
+          xpi=$(ls _release/*.xpi | head -1)
+          cp "$xpi" "_site/captions-pip-$v.xpi"
+          cp "$xpi" _site/captions-pip.xpi
+          hash=$(sha256sum "$xpi" | cut -d' ' -f1)
+          id=$(node -p "require('./manifest.json').browser_specific_settings.gecko.id")
+          node -e '
+            const [id, v, hash, url] = process.argv.slice(1);
+            const u = { addons: { [id]: { updates: [{ version: v, update_link: `${url}/captions-pip-${v}.xpi`, update_hash: `sha256:${hash}` }] } } };
+            require("fs").writeFileSync("_site/updates.json", JSON.stringify(u, null, 2));
+          ' "$id" "$v" "$hash" "$SITE_URL"
+          cat _site/updates.json
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4

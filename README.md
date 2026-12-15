@@ -23,14 +23,16 @@ instead (setting **Show in → Browser pop-out**). That window has the browser's
   one that most recently started playing.
 
 ## Install
-1. **Add-on:** install the signed `.xpi` (see *Signing* below), or for testing load `manifest.json`
-   from `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…**.
-2. **Desktop app:** unzip `CaptionsPiP-windows.zip` (keep `CaptionsPiP.exe` and
-   `WebView2Loader.dll` together) and double-click `CaptionsPiP.exe` once. It copies itself to
-   `%LOCALAPPDATA%\CaptionsPiP` and registers itself with the browser (a per-user registry key
-   under `HKCU\Software\Mozilla\NativeMessagingHosts`; no admin rights needed). Windows may warn that
-   the app is unrecognised because it isn't code-signed: choose **More info → Run anyway**.
+Go to **https://patrickl5420.github.io/captions-pip-firefox/** and follow the three steps:
+1. **Install add-on:** one click (choose *Continue to Installation*, then *Add*). It updates itself.
+2. **Download CaptionsPiP.exe** and double-click it once. It copies itself to
+   `%LOCALAPPDATA%\CaptionsPiP` and registers itself with Firefox/Zen (a per-user registry key under
+   `HKCU\Software\Mozilla\NativeMessagingHosts`; no admin rights). Windows may warn that the app is
+   unrecognised because it isn't code-signed: choose **More info → Run anyway**.
 3. Play a YouTube video: the captions window opens by itself.
+
+When a newer desktop app is released, the add-on's toolbar popup says so and links to it; download it
+and double-click it again.
 
 To uninstall the app, run `%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall`, then delete that folder.
 
@@ -57,25 +59,31 @@ computer only) and shared by the app and the pop-out.
   captions: words light up as they're spoken).
 - **Behaviour:** turn on CC automatically, and hide the captions on the YouTube video.
 
-## Building the app
+## Releases (GitHub Actions)
+`.github/workflows/build.yml` runs on every push to `main`:
+1. Builds the Windows app (`CaptionsPiP.exe`, MSVC, single file).
+2. If `"version"` in `manifest.json` hasn't been released yet, has Mozilla sign the add-on as
+   **unlisted** and publishes a GitHub release `v<version>` with the signed `.xpi` and the `.exe`.
+   The app is given the same version number.
+3. Publishes the install page (`site/`) to GitHub Pages with the latest signed add-on and the
+   `updates.json` that installed copies check (the manifest's `update_url`), so they update themselves.
+
+**To release:** raise `"version"` in `manifest.json` and push. Mozilla never signs the same version twice.
+
+**One-time setup:**
+1. Get API credentials at https://addons.mozilla.org/developers/addon/api/key/ and add them as
+   repository secrets (**Settings → Secrets and variables → Actions**): `AMO_JWT_ISSUER` (the
+   JWT issuer) and `AMO_JWT_SECRET` (the JWT secret).
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+
+## Building the app yourself
 The app is Rust (`tao` window + `wry` WebView2). It draws the captions with the same
 `renderer.js`, `captions.js` and `settings.js` the add-on uses (they're compiled into the `.exe`).
 
-On Windows: `cd app && cargo build --release`.
+On Windows: `cd app && cargo build --release` gives a single `.exe`.
 From Linux: install the `x86_64-pc-windows-gnu` Rust target and `gcc-mingw-w64-x86-64`, then
-`cd app && cargo build --release --target x86_64-pc-windows-gnu`. Ship the resulting `.exe` with
-`WebView2Loader.dll` from the `webview2-com-sys` crate's `x64` folder.
+`cd app && cargo build --release --target x86_64-pc-windows-gnu`. MinGW builds need
+`WebView2Loader.dll` (from the `webview2-com-sys` crate's `x64` folder) next to the `.exe`.
 
-## Signing (permanent add-on install)
-Firefox and Zen only permanently install add-ons signed by Mozilla. Sign it as **unlisted**:
-Mozilla signs it, but it isn't published on the add-ons site.
-
-1. Build the upload ZIP: `npx web-ext build --ignore-files README.md "app/**"`
-   (it appears in `web-ext-artifacts/`).
-2. Upload it at https://addons.mozilla.org/developers/addons (**Captions PiP → Upload New Version**;
-   for a brand-new add-on use https://addons.mozilla.org/developers/addon/submit/distribution and
-   choose **On your own**).
-3. When it's signed, download the `.xpi` from **Manage Status & Versions** and drag it onto a
-   browser window to install it.
-
-For updates, raise `"version"` in `manifest.json` (Mozilla never signs the same version twice).
+To test the add-on without signing, load `manifest.json` from `about:debugging#/runtime/this-firefox`
+→ **Load Temporary Add-on…**. Lint it with `npx web-ext lint --self-hosted`.

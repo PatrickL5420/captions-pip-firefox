@@ -24,7 +24,29 @@ async function activeTab() {
   return tab;
 }
 
-const NOT_INSTALLED = "The desktop app isn't installed. Unzip CaptionsPiP-windows.zip and double-click CaptionsPiP.exe once, then try again.";
+const INSTALL_PAGE = "https://patrickl5420.github.io/captions-pip-firefox/";
+const APP_DOWNLOAD = "https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe";
+
+// "1.2.10" > "1.2.9"
+function newer(a, b) {
+  const pa = String(a).split(".").map(Number), pb = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
+  }
+  return false;
+}
+
+// A note with a link that opens in a new tab.
+function setNote(text, linkText, url) {
+  note.textContent = text + (linkText ? " " : "");
+  if (linkText) {
+    const a = document.createElement("a");
+    a.href = url;
+    a.textContent = linkText;
+    a.addEventListener("click", (e) => { e.preventDefault(); browser.tabs.create({ url }); window.close(); });
+    note.appendChild(a);
+  }
+}
 
 async function refresh() {
   const app = await browser.runtime.sendMessage({ type: "appStatus" });
@@ -32,8 +54,11 @@ async function refresh() {
   note.textContent = "";
   if (app.mode === "app") {
     toggle.textContent = app.open ? "Close captions window" : "Open captions window";
-    if (app.error === "notInstalled") note.textContent = NOT_INSTALLED;
-    else if (app.error) note.textContent = "The desktop app stopped: " + app.error;
+    if (app.error === "notInstalled") setNote("The desktop app isn't installed.", "Get it here", INSTALL_PAGE);
+    else if (app.error) setNote("The desktop app stopped: " + app.error);
+    else if (app.appVersion && newer(app.addonVersion, app.appVersion)) {
+      setNote(`A newer desktop app is available (${app.addonVersion}). Download it and run it once to update.`, "Download", APP_DOWNLOAD);
+    }
     return;
   }
   const tab = await activeTab();

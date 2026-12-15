@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Captions PiP: install</title>
+  <style>
+    :root { color-scheme: dark; --bg: #0f0f12; --card: #19191e; --line: #2a2a31; --text: #ececf1; --dim: #9a9aa6; --accent: #4f7cff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.55 system-ui, "Segoe UI", sans-serif; }
+    main { max-width: 640px; margin: 0 auto; padding: 56px 20px 64px; }
+    h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -.01em; }
+    .lede { color: var(--dim); margin: 0 0 32px; }
+    .demo { background: linear-gradient(135deg, #24324f, #3b2a46); border-radius: 14px; height: 120px; margin: 0 0 36px;
+            display: grid; place-items: end center; padding-bottom: 18px; }
+    .demo span { font-weight: 650; font-size: 22px; text-shadow: 0 0 3px #000, 0 0 3px #000, 1px 1px 2px #000; }
+    .demo span i { font-style: normal; opacity: .4; }
+    ol { list-style: none; padding: 0; margin: 0; display: grid; gap: 14px; counter-reset: step; }
+    li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; counter-increment: step;
+         display: grid; grid-template-columns: 32px 1fr; gap: 4px 14px; }
+    li::before { content: counter(step); grid-row: span 3; width: 32px; height: 32px; border-radius: 50%; background: #2b2b33;
+                 display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+    li h2 { font-size: 17px; margin: 3px 0 0; }
+    li p { margin: 0; color: var(--dim); font-size: 14.5px; }
+    .btn { justify-self: start; margin-top: 10px; display: inline-block; background: var(--accent); color: #fff; text-decoration: none;
+           font-weight: 600; padding: 9px 16px; border-radius: 8px; }
+    .btn:hover { filter: brightness(1.1); }
+    .btn small { font-weight: 400; opacity: .8; margin-left: 6px; }
+    .notes { margin-top: 32px; color: var(--dim); font-size: 14px; }
+    .notes h3 { color: var(--text); font-size: 15px; margin: 22px 0 6px; }
+    .notes p { margin: 0 0 8px; }
+    code { background: #22222a; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+    a { color: #8fb0ff; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Captions PiP</h1>
+  <p class="lede">A YouTube video's captions in a see-through window that floats above everything else.
+    For Firefox and Zen on Windows.</p>
+
+  <div class="demo" aria-hidden="true"><span>captions float over <i>your desktop</i></span></div>
+
+  <ol>
+    <li>
+      <h2>Install the add-on</h2>
+      <p>Your browser asks for permission first: choose <b>Continue to Installation</b>, then <b>Add</b>.
+        It updates itself from then on.</p>
+      <a class="btn" id="addon" href="captions-pip.xpi">Install add-on<small id="addon-version"></small></a>
+    </li>
+    <li>
+      <h2>Install the desktop app</h2>
+      <p>Download it and double-click it once. It installs itself in a second (no admin rights needed).
+        If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</p>
+      <a class="btn" href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe">Download CaptionsPiP.exe</a>
+    </li>
+    <li>
+      <h2>Play a YouTube video</h2>
+      <p>The captions window opens by itself. Drag it where you like; hover over it for playback
+        controls and the settings gear.</p>
+    </li>
+  </ol>
+
+  <div class="notes">
+    <h3>Updating</h3>
+    <p>The add-on updates itself. When a new desktop app is out, the add-on's toolbar button says so:
+      download it again and double-click it.</p>
+    <h3>Uninstalling</h3>
+    <p>Remove the add-on from your browser's Add-ons page. For the app, run
+      <code>%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall</code>, then delete that folder.</p>
+    <p><a href="https://github.com/PatrickL5420/captions-pip-firefox">Source code on GitHub</a></p>
+  </div>
+</main>
+<script>
+  // Show which add-on version the button installs (written by the release workflow).
+  fetch("updates.json").then((r) => r.json()).then((u) => {
+    const v = Object.values(u.addons)[0].updates.at(-1).version;
+    document.getElementById("addon-version").textContent = "v" + v;
+  }).catch(() => {});
+</script>
+</body>
+</html>

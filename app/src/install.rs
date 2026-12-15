@@ -45,12 +45,15 @@ fn install() -> std::io::Result<String> {
             std::io::Error::other(format!("Couldn't copy the app to {} ({e}).\nIf the captions window is open, close it and try again.", dir.display()))
         };
         std::fs::copy(&current, &target).map_err(busy)?;
-        // The WebView2 loader DLL ships next to the .exe and has to stay next to it.
-        let dll = current.with_file_name(LOADER_DLL);
-        if !dll.exists() {
-            return Err(std::io::Error::other(format!("{LOADER_DLL} must be in the same folder as CaptionsPiP.exe. Unzip both files, then run it again.")));
+        // Builds made with MinGW load WebView2Loader.dll, which has to sit next to the .exe.
+        // (The official builds use MSVC, which links the loader into the .exe itself.)
+        if cfg!(target_env = "gnu") {
+            let dll = current.with_file_name(LOADER_DLL);
+            if !dll.exists() {
+                return Err(std::io::Error::other(format!("{LOADER_DLL} must be in the same folder as CaptionsPiP.exe. Unzip both files, then run it again.")));
+            }
+            std::fs::copy(&dll, dir.join(LOADER_DLL)).map_err(busy)?;
         }
-        std::fs::copy(&dll, dir.join(LOADER_DLL)).map_err(busy)?;
     }
     let manifest = serde_json::json!({
         "name": HOST_NAME,
@@ -64,7 +67,8 @@ fn install() -> std::io::Result<String> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(REG_PATH)?;
     key.set_value("", &manifest_path.to_string_lossy().to_string())?;
     Ok(format!(
-        "Captions PiP is installed.\n\nPlay a YouTube video in Firefox or Zen and the captions window will open.\n\nInstalled to: {}\nYou can delete the file you just ran.",
+        "Captions PiP {} is installed.\n\nPlay a YouTube video in Firefox or Zen and the captions window will open.\n\nInstalled to: {}\nYou can delete the file you just ran.",
+        env!("CARGO_PKG_VERSION"),
         dir.display()
     ))
 }

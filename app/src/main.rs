@@ -88,6 +88,8 @@ fn save_geometry(pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) {
 fn run_window() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let out = Arc::new(Mutex::new(std::io::stdout()));
+    // Tell the add-on which version this is, so it can point out updates.
+    write_message(&out, &format!(r#"{{"type":"hello","version":"{}"}}"#, env!("CARGO_PKG_VERSION")));
 
     // Read messages from the browser on a separate thread.
     let proxy = event_loop.create_proxy();
