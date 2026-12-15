@@ -31,7 +31,20 @@
     .notes p { margin: 0 0 8px; }
     code { background: #22222a; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
     a { color: #8fb0ff; }
-    .alt { font-size: .9em; opacity: .8; margin-top: .8em; }
+    li > * { grid-column: 2; }
+    li::before { grid-column: 1; grid-row: 1 / span 4; align-self: start; }
+    .choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+    @media (max-width: 520px) { .choices { grid-template-columns: 1fr; } }
+    .choice { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 10px; text-decoration: none;
+              color: #fff; background: var(--accent); transition: filter .15s, transform .1s; }
+    .choice:nth-child(2) { background: #2b2b35; border: 1px solid var(--line); }
+    .choice:hover { filter: brightness(1.12); }
+    .choice:active { transform: scale(.98); }
+    .choice b { font-size: 17px; }
+    .choice span { font-size: 13px; opacity: .85; font-family: ui-monospace, Consolas, monospace; }
+    .choice small { font-size: 13px; opacity: .8; margin-top: 6px; line-height: 1.4; }
+    .ver { font-size: 13px !important; margin-top: 8px !important; }
+    .ver:empty { display: none; }
 </style>
 </head>
 <body>
@@ -50,14 +63,20 @@
       <a class="btn" id="addon" href="captions-pip.xpi">Install add-on<small id="addon-version"></small></a>
     </li>
     <li>
-      <h2>Install the desktop app</h2>
-      <p>Download it and double-click it once. It installs itself in a second (no admin rights needed).
-        If Windows says it protected your PC, choose <b>More info</b>, then <b>Run anyway</b>.</p>
-      <a class="btn" href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe">Download CaptionsPiP.exe</a>
-      <p class="alt">Prefer a portable copy? <a href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP-Portable.exe">Download CaptionsPiP-Portable.exe</a>,
-        put it in any folder (a USB stick works) and double-click it once. It stays and runs where you put it,
-        keeps its window position in that folder, and only adds the one registry entry the browser needs to find it.
-        If you move it, double-click it again.</p>
+      <h2>Get the desktop app</h2>
+      <p>Pick one and double-click it once (no admin rights needed). If Windows says it protected your PC,
+        choose <b>More info</b>, then <b>Run anyway</b>.</p>
+      <div class="choices">
+        <a class="choice" href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP-Portable.exe">
+          <b>Portable</b><span>CaptionsPiP-Portable.exe</span>
+          <small>Runs from any folder you put it in, even a USB stick. Keeps its files there. If you move it, double-click it again.</small>
+        </a>
+        <a class="choice" href="https://github.com/PatrickL5420/captions-pip-firefox/releases/latest/download/CaptionsPiP.exe">
+          <b>Installed</b><span>CaptionsPiP.exe</span>
+          <small>Copies itself into your user folder; delete the download afterwards.</small>
+        </a>
+      </div>
+      <p class="ver" id="app-version"></p>
     </li>
     <li>
       <h2>Play a YouTube video</h2>
@@ -69,7 +88,8 @@
   <div class="notes">
     <h3>Updating</h3>
     <p>The add-on updates itself. When a new desktop app is out, the add-on's toolbar button says so:
-      download it again and double-click it. (Portable: replace your copy with the new one.)</p>
+      download the new one. Portable: replace your copy with it (close the captions window first).
+      Installed: double-click it.</p>
     <h3>Uninstalling</h3>
     <p>Remove the add-on from your browser's Add-ons page. For the app, run
       <code>%LOCALAPPDATA%\CaptionsPiP\CaptionsPiP.exe --uninstall</code>, then delete that folder.
@@ -79,6 +99,9 @@
 </main>
 <script>
   // Show which add-on version the button installs (written by the release workflow).
+  fetch("app.json").then((r) => r.json()).then((a) => {
+    document.getElementById("app-version").textContent = "Latest app: v" + a.version;
+  }).catch(() => {});
   fetch("updates.json").then((r) => r.json()).then((u) => {
     const v = Object.values(u.addons)[0].updates.at(-1).version;
     document.getElementById("addon-version").textContent = "v" + v;
