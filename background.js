@@ -63,7 +63,9 @@ function onCaptionFile(details, chunks) {
     id: [p("v"), p("lang"), p("tlang"), p("kind"), Date.now()].join("|"),
     videoId: p("v"),
     label: (p("tlang") ? `${p("lang")}→${p("tlang")}` : p("lang") || "") + (p("kind") === "asr" ? " (auto)" : ""),
+    kind: p("kind") || "",
     events,
+    raw: body, // the original file: newer apps read it themselves (e.g. its formatting)
   };
   tabState(details.tabId).track = track;
   browser.tabs.sendMessage(details.tabId, { type: "track", track }).catch(() => {});
@@ -86,7 +88,7 @@ function pushAll() {
   const track = currentTrack();
   if ((track?.id ?? null) !== sent.trackId) {
     sent.trackId = track?.id ?? null;
-    post({ type: "track", track: track && { id: track.id, label: track.label, events: track.events } });
+    post({ type: "track", track: track && { id: track.id, label: track.label, kind: track.kind, events: track.events, raw: track.raw } });
   }
   const fallback = st && !track ? st.fallback : [];
   const fb = fallback.join("\n");

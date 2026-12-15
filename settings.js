@@ -22,6 +22,8 @@ const CPIP_DEFAULTS = {
   karaoke: false,
   autoEnableCC: true,
   hideOnPage: false,
+  videoStyle: true,
+  clickThrough: false,
 };
 
 // Generic families are always available; the rest are shown only if installed.
@@ -71,6 +73,7 @@ const CPIP_FIELDS = [
   { group: "text", key: "lineHeight", label: "Line spacing", type: "range", min: 1, max: 2, step: 0.05 },
   { group: "text", key: "maxLines", label: "Lines", type: "range", min: 1, max: 6, step: 1 },
 
+  { group: "look", key: "videoStyle", label: "Use the video's own formatting", type: "checkbox", hint: "For captions made with colours, fonts and positions (e.g. Tom Scott's). Anything they don't set uses your settings." },
   { group: "look", key: "textColor", label: "Text colour", type: "color" },
   { group: "look", key: "outline", label: "Text outline", type: "checkbox" },
   { group: "look", key: "bgColor", label: "Background", type: "color" },
@@ -85,6 +88,7 @@ const CPIP_FIELDS = [
 
   { group: "general", key: "displayMode", label: "Show captions in", type: "segmented", options: [["app", "Desktop app"], ["browser", "Browser"]] },
   { group: "general", key: "autoOpen", label: "Open the app when a video plays", type: "checkbox" },
+  { group: "general", key: "clickThrough", label: "Click-through window", type: "checkbox", hint: "Desktop app: clicks go to whatever is behind the captions. Hover the top-left corner for the button that turns it off." },
   { group: "general", key: "autoEnableCC", label: "Turn on CC automatically", type: "checkbox" },
   { group: "general", key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
 ];

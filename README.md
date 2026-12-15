@@ -53,6 +53,12 @@ The add-on and the app update independently: the messages between them don't cha
 - The window has a taskbar button showing the video's title; right-click it → **Close window** also closes it.
 - Keys (click the window first): Space/K play-pause, ←/J and →/L skip 5 s, S settings, Esc closes settings.
 - **Ctrl + mouse wheel** over the captions changes the text size.
+- **Formatted captions** (videos whose captions have their own colours, fonts and positions, e.g.
+  Tom Scott's) are shown the way they were made: each line in its colour, font, size and place.
+  Anything the author didn't set uses your settings. Turn it off in Settings → Look →
+  *Use the video's own formatting*.
+- **Click-through** (the pointer button in the bar, or Settings → General): clicks go to whatever is
+  behind the captions window. Hover its top-left corner for the button that turns it off again.
 - Settings open in a drawer on the left, with the captions still showing beside it so you see
   changes as you make them. The window grows to fit and shrinks back when you close it.
 

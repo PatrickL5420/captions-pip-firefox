@@ -10,8 +10,12 @@
     onPanel: (open) => ipc(open ? "panel:open" : "panel:close"),
     onClose: () => ipc("quit"),
     onTitle: (title) => ipc("title:" + title),
+    onClickThrough: (on) => ipc(on ? "clickthrough:1" : "clickthrough:0"),
   });
   view.setStatus("Waiting for a YouTube video…");
+
+  // While click-through is on, the app watches the mouse and says when it is over the window.
+  window.__ctHover = (on) => view.setClickThroughHover(on);
 
   // Messages from the extension.
   window.__host = (m) => {

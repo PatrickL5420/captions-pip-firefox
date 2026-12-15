@@ -182,27 +182,58 @@ fn run_window() {
     let mut pending: Vec<String> = Vec::new();
     let mut panel_restore: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> = None;
     let mut save_at: Option<Instant> = None;
+    // Click-through: the window ignores the mouse, except over the unlock button in
+    // its top-left corner. A click-through window gets no mouse events, so the
+    // cursor is polled to know when it is over the window or that button.
+    let mut click_through = false;
+    let mut ct_inside = false;
+    let mut ct_over_button = false;
+    let mut poll_at: Option<Instant> = None;
+    const POLL: Duration = Duration::from_millis(60);
+    const UNLOCK_ZONE: f64 = 48.0; // CSS px from the top-left corner (the button is at 8..40)
 
     event_loop.run(move |event, _, control_flow| {
-        *control_flow = match save_at {
-            Some(t) => ControlFlow::WaitUntil(t),
-            None => ControlFlow::Wait,
+        let now = Instant::now();
+        if click_through && poll_at.is_some_and(|t| t <= now) {
+            poll_at = Some(now + POLL);
+            if let (Ok(cursor), Ok(pos)) = (window.cursor_position(), window.inner_position()) {
+                let size = window.inner_size();
+                let (x, y) = (cursor.x - pos.x as f64, cursor.y - pos.y as f64);
+                let inside = x >= 0.0 && y >= 0.0 && x < size.width as f64 && y < size.height as f64;
+                let zone = UNLOCK_ZONE * window.scale_factor();
+                let over = inside && x < zone && y < zone;
+                if inside != ct_inside {
+                    ct_inside = inside;
+                    let _ = webview.evaluate_script(&format!("window.__ctHover({inside})"));
+                }
+                if over != ct_over_button {
+                    ct_over_button = over;
+                    let _ = window.set_ignore_cursor_events(!over);
+                }
+            }
+        }
+        if save_at.is_some_and(|t| t <= now) {
+            if panel_restore.is_none() {
+                if let Ok(pos) = window.outer_position() {
+                    save_geometry(pos, window.inner_size());
+                }
+            }
+            save_at = None;
+        }
+        *control_flow = match (save_at, if click_through { poll_at } else { None }) {
+            (Some(a), Some(b)) => ControlFlow::WaitUntil(a.min(b)),
+            (Some(t), None) | (None, Some(t)) => ControlFlow::WaitUntil(t),
+            (None, None) => ControlFlow::Wait,
         };
         match event {
-            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {
-                if panel_restore.is_none() {
-                    if let Ok(pos) = window.outer_position() {
-                        save_geometry(pos, window.inner_size());
-                    }
-                }
-                save_at = None;
-                *control_flow = ControlFlow::Wait;
-            }
+            Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {}
             Event::WindowEvent { event: WindowEvent::Moved(_) | WindowEvent::Resized(_), .. } => {
                 // Save the geometry shortly after moving/resizing stops.
                 let t = Instant::now() + Duration::from_millis(600);
                 save_at = Some(t);
-                *control_flow = ControlFlow::WaitUntil(t);
+                if !click_through {
+                    *control_flow = ControlFlow::WaitUntil(t);
+                }
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(UserEvent::BrowserGone) => *control_flow = ControlFlow::Exit,
@@ -268,6 +299,18 @@ fn run_window() {
                     // Shown on the taskbar button.
                     let title = title.trim();
                     window.set_title(&if title.is_empty() { "Captions PiP".to_string() } else { format!("{title} – Captions PiP") });
+                } else if let Some(on) = msg.strip_prefix("clickthrough:") {
+                    click_through = on == "1";
+                    ct_inside = false;
+                    ct_over_button = false;
+                    let _ = window.set_ignore_cursor_events(click_through);
+                    if click_through {
+                        let t = Instant::now() + POLL;
+                        poll_at = Some(t);
+                        *control_flow = ControlFlow::WaitUntil(save_at.map_or(t, |s| s.min(t)));
+                    } else {
+                        poll_at = None;
+                    }
                 } else if msg == "quit" {
                     *control_flow = ControlFlow::Exit;
                 }

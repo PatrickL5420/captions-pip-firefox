@@ -165,7 +165,7 @@
   function syncView() {
     if (!view) return;
     const t = trackForCurrentVideo();
-    view.setTrack(t && { id: t.id, label: t.label, events: t.events });
+    view.setTrack(t && { id: t.id, label: t.label, kind: t.kind, events: t.events, raw: t.raw });
     view.setStatus(currentVideoId() ? "Waiting for captions: turn on CC in the player" : "Open a YouTube video");
   }
 
