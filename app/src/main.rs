@@ -36,6 +36,7 @@ enum UserEvent {
     FromBrowser(String),
     BrowserGone,
     Ipc(String),
+    Tick, // while click-through is on: time to check where the mouse is
 }
 
 fn main() {
@@ -188,25 +189,40 @@ fn run_window() {
     // its top-left corner. A click-through window gets no mouse events, so the
     // cursor is polled to know when it is over the window or that button.
     let mut click_through = false;
-    let mut ct_inside = false;
+    let mut ct_level = 0u8; // 0 away, 1 near the unlock button, 2 on it
     let mut ct_over_button = false;
-    let mut poll_at: Option<Instant> = None;
-    const POLL: Duration = Duration::from_millis(60);
+    // A timer thread wakes the loop while click-through is on.
+    let ticking = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    {
+        let ticking = ticking.clone();
+        let proxy = event_loop.create_proxy();
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(50));
+            if ticking.load(std::sync::atomic::Ordering::Relaxed) && proxy.send_event(UserEvent::Tick).is_err() {
+                return;
+            }
+        });
+    }
     const UNLOCK_ZONE: f64 = 48.0; // CSS px from the top-left corner (the button is at 8..40)
+    const UNLOCK_NEAR: f64 = 110.0; // the button shows (faintly) within this distance
 
     event_loop.run(move |event, _, control_flow| {
         let now = Instant::now();
-        if click_through && poll_at.is_some_and(|t| t <= now) {
-            poll_at = Some(now + POLL);
+        if click_through && matches!(event, Event::UserEvent(UserEvent::Tick)) {
             if let (Ok(cursor), Ok(pos)) = (window.cursor_position(), window.inner_position()) {
                 let size = window.inner_size();
                 let (x, y) = (cursor.x - pos.x as f64, cursor.y - pos.y as f64);
                 let inside = x >= 0.0 && y >= 0.0 && x < size.width as f64 && y < size.height as f64;
-                let zone = UNLOCK_ZONE * window.scale_factor();
+                let scale = window.scale_factor();
+                let zone = UNLOCK_ZONE * scale;
                 let over = inside && x < zone && y < zone;
-                if inside != ct_inside {
-                    ct_inside = inside;
-                    let _ = webview.evaluate_script(&format!("window.__ctHover({inside})"));
+                // Distance from the button's centre (24, 24 CSS px).
+                let (dx, dy) = (x - 24.0 * scale, y - 24.0 * scale);
+                let near = (dx * dx + dy * dy).sqrt() < UNLOCK_NEAR * scale;
+                let level = if over { 2 } else if near { 1 } else { 0 };
+                    if level != ct_level {
+                    ct_level = level;
+                    let _ = webview.evaluate_script(&format!("window.__ctHover({level})"));
                 }
                 if over != ct_over_button {
                     ct_over_button = over;
@@ -222,10 +238,9 @@ fn run_window() {
             }
             save_at = None;
         }
-        *control_flow = match (save_at, if click_through { poll_at } else { None }) {
-            (Some(a), Some(b)) => ControlFlow::WaitUntil(a.min(b)),
-            (Some(t), None) | (None, Some(t)) => ControlFlow::WaitUntil(t),
-            (None, None) => ControlFlow::Wait,
+        *control_flow = match save_at {
+            Some(t) => ControlFlow::WaitUntil(t),
+            None => ControlFlow::Wait,
         };
         match event {
             Event::NewEvents(StartCause::ResumeTimeReached { .. }) => {}
@@ -233,9 +248,7 @@ fn run_window() {
                 // Save the geometry shortly after moving/resizing stops.
                 let t = Instant::now() + Duration::from_millis(600);
                 save_at = Some(t);
-                if !click_through {
-                    *control_flow = ControlFlow::WaitUntil(t);
-                }
+                *control_flow = ControlFlow::WaitUntil(t);
             }
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *control_flow = ControlFlow::Exit,
             Event::UserEvent(UserEvent::BrowserGone) => *control_flow = ControlFlow::Exit,
@@ -301,16 +314,10 @@ fn run_window() {
                     window.set_title(&if title.is_empty() { "Captions PiP".to_string() } else { format!("{title} – Captions PiP") });
                 } else if let Some(on) = msg.strip_prefix("clickthrough:") {
                     click_through = on == "1";
-                    ct_inside = false;
+                    ct_level = 0;
                     ct_over_button = false;
                     let _ = window.set_ignore_cursor_events(click_through);
-                    if click_through {
-                        let t = Instant::now() + POLL;
-                        poll_at = Some(t);
-                        *control_flow = ControlFlow::WaitUntil(save_at.map_or(t, |s| s.min(t)));
-                    } else {
-                        poll_at = None;
-                    }
+                    ticking.store(click_through, std::sync::atomic::Ordering::Relaxed);
                 } else if msg == "quit" {
                     *control_flow = ControlFlow::Exit;
                 }

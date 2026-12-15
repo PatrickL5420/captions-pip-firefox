@@ -11,8 +11,8 @@
 //   opts.onClose()        optional: shows an X button in the top right
 //   opts.onTitle(title)   optional: the video's title changed
 //   opts.onClickThrough(on) optional (desktop app): make the window click-through or not;
-//                         while on, call view.setClickThroughHover(bool) as the mouse
-//                         enters/leaves the window, to show the unlock button
+//                         while on, call view.setClickThroughHover(0 | 1 | 2) as the mouse
+//                         moves away from / near / onto the unlock button (top left)
 //   opts.clock()          optional: returns { time (ms), paused, duration (ms), title } live
 //   opts.onPanel(open)    optional: the settings panel opened/closed (resize the window)
 //   opts.panelButtons     optional: [{ label, onClick }] added under the settings
@@ -165,7 +165,8 @@ function cpipCreateView(win, opts = {}) {
               background: rgba(20,20,26,.85); color: #fff; box-shadow: 0 0 0 1px rgba(255,255,255,.25);
               transition: opacity .15s, transform .15s; }
     body.clickthrough #unlock { display: grid; }
-    body.clickthrough.ct-hover #unlock { opacity: 1; transform: none; }
+    body.clickthrough.ct-near #unlock { opacity: .4; transform: none; }
+    body.clickthrough.ct-over #unlock { opacity: .8; transform: none; }
     body.clickthrough #bar, body.clickthrough #scrub, body.clickthrough #frame { display: none; }
 
     /* smaller windows */
@@ -368,7 +369,7 @@ function cpipCreateView(win, opts = {}) {
     if (ct !== d.body.classList.contains("clickthrough")) {
       if (ct && panelOpen()) closePanel();
       d.body.classList.toggle("clickthrough", ct);
-      d.body.classList.remove("ct-hover");
+      d.body.classList.remove("ct-near", "ct-over");
       opts.onClickThrough(ct);
     }
     settings = next;
@@ -824,7 +825,11 @@ function cpipCreateView(win, opts = {}) {
       if (text !== hostStatus) { hostStatus = text || ""; dirty = true; }
     },
     clearHistory,
-    setClickThroughHover(on) { d.body.classList.toggle("ct-hover", !!on); },
+    // 0: the mouse is away, 1: near the unlock button, 2: on it.
+    setClickThroughHover(level) {
+      d.body.classList.toggle("ct-near", level >= 1);
+      d.body.classList.toggle("ct-over", level >= 2);
+    },
     destroy() { alive = false; },
   };
 }
