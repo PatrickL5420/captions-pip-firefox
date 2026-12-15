@@ -1,18 +1,20 @@
 // The caption view: draws captions into a window and owns everything inside it
-// (lines, animations, karaoke, history, hover gear, settings panel, playback
-// controls). Used by the desktop app and by the in-browser pop-out window.
+// (lines, animations, karaoke, history, the hover bar with settings, playback
+// controls, seek bar and close button, and the settings drawer). Used by the desktop app and by the in-browser pop-out window.
 // Depends on settings.js (CPIP_DEFAULTS, cpipBuildSettingsForm, cpipFontStack,
 // CPIP_FORM_CSS) and captions.js (Captions.timeline).
 //
 // cpipCreateView(win, opts) -> view
 //   opts.transparent      the window can show through (desktop app)
 //   opts.onSetting(k, v)  a setting was changed in the panel (k = null: reset)
-//   opts.onControl(ctl)   "play" | "back" | "fwd"
-//   opts.clock()          optional: returns { time (ms), paused } live
+//   opts.onControl(ctl, at) "play" | "back" | "fwd" | "seek" (at = ms)
+//   opts.onClose()        optional: shows an X button in the top right
+//   opts.onTitle(title)   optional: the video's title changed
+//   opts.clock()          optional: returns { time (ms), paused, duration (ms), title } live
 //   opts.onPanel(open)    optional: the settings panel opened/closed (resize the window)
 //   opts.panelButtons     optional: [{ label, onClick }] added under the settings
 // view.setSettings(s), view.setTrack({ id, events, label } | null),
-// view.setPlayback({ time, paused, rate }), view.setFallback(lines),
+// view.setPlayback({ time, paused, rate, duration, title }), view.setFallback(lines),
 // view.setStatus(text), view.destroy()
 
 function cpipCreateView(win, opts = {}) {
@@ -44,69 +46,137 @@ function cpipCreateView(win, opts = {}) {
   const history = { lines: [], active: [], shown: [], key: null, t: 0 };
 
   // ---------- DOM ----------
+  const PANEL_W = 340;
   const style = d.createElement("style");
   style.textContent = `
     html, body { margin: 0; height: 100%; overflow: hidden; }
     html { background: transparent; }
     body { display: flex; align-items: flex-end; box-sizing: border-box; padding: 8px 18px 12px;
-           transition: background-color .2s; user-select: none; }
+           transition: background-color .2s; user-select: none; --pw: min(${PANEL_W}px, 100vw);
+           font: 13px system-ui, sans-serif; color-scheme: dark; }
     body.transparent { border-radius: 12px; }
+    body:not(.ui):not(.panel) { cursor: none; }
     #frame { position: fixed; inset: 0; border-radius: 12px; pointer-events: none; opacity: 0;
              background: rgba(16,16,20,.35); box-shadow: inset 0 0 0 1px rgba(255,255,255,.22);
              transition: opacity .25s; }
-    body.transparent.ui #frame { opacity: 1; }
+    body.transparent.ui #frame, body.transparent.panel #frame { opacity: 1; }
 
-    #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+    #cap { width: 100%; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
+           transition: padding-left .28s cubic-bezier(.2,.7,.2,1); box-sizing: border-box; }
+    body.panel #cap { padding-left: calc(var(--pw) + 4px); }
     #cap .line { flex: none; transition: opacity .35s ease; }
     #cap .line.exit { position: absolute; left: 0; right: 0; pointer-events: none; }
+    body.panel #cap .line.exit { left: calc(var(--pw) + 4px); }
     #cap .inner { display: inline-block; max-width: 100%; transform-origin: 50% 100%; }
     #cap .w { display: inline-block; }
     #cap .k { transition: opacity .18s ease; }
     #cap .k:not(.on) { opacity: .38; }
-    #status { position: fixed; inset: 0; display: grid; place-items: center; opacity: .55;
+    #status { position: fixed; inset: 0; display: grid; place-items: center; opacity: .55; padding: 0 16px; text-align: center;
               font: 15px system-ui, sans-serif; pointer-events: none; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 
-    #gear { position: fixed; top: 8px; right: 8px; width: 30px; height: 30px; padding: 0; border: 0;
-            border-radius: 50%; background: rgba(40,40,46,.85); color: #eee; cursor: pointer;
-            display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
-    #gear svg { width: 17px; height: 17px; }
-    #gear:hover { background: rgba(70,70,78,.95); }
-    body.ui #gear, body.ui #controls { opacity: 1; pointer-events: auto; }
-
-    #controls { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 2px;
-                padding: 3px; border-radius: 999px; background: rgba(40,40,46,.85);
-                opacity: 0; pointer-events: none; transition: opacity .25s; }
-    #controls button { width: 34px; height: 30px; padding: 0; border: 0; border-radius: 999px; background: none;
-                       color: #eee; cursor: pointer; display: grid; place-items: center; }
-    #controls button:hover { background: rgba(255,255,255,.14); }
-    #controls svg { width: 19px; height: 19px; }
+    /* top bar: settings on the left, playback in the middle, close on the right */
+    #bar { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
+           padding: 8px 8px 18px; color: #f2f2f4; pointer-events: none; opacity: 0; transform: translateY(-6px);
+           background: linear-gradient(rgba(10,10,14,.72), rgba(10,10,14,.38) 60%, transparent);
+           transition: opacity .2s, transform .25s cubic-bezier(.2,.7,.2,1), left .28s cubic-bezier(.2,.7,.2,1); }
+    body.transparent #bar { border-radius: 12px 12px 0 0; }
+    body.ui #bar, body.panel #bar { opacity: 1; transform: none; }
+    body.ui #bar > *, body.panel #bar > * { pointer-events: auto; }
+    body.panel #bar { left: var(--pw); }
+    body.panel #gear { display: none; }
+    .icon[hidden] { display: none; }
+    .icon { flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 9px; background: rgba(255,255,255,.1);
+            color: inherit; cursor: pointer; display: grid; place-items: center; transition: background .15s, transform .1s; }
+    .icon:hover { background: rgba(255,255,255,.22); }
+    .icon:active { transform: scale(.92); }
+    .icon svg { width: 18px; height: 18px; }
+    #close:hover { background: #e5484d; color: #fff; }
+    #controls { display: flex; gap: 2px; padding: 2px; border-radius: 11px; background: rgba(255,255,255,.08); }
+    #controls .icon { background: none; width: 34px; }
+    #controls .icon:hover { background: rgba(255,255,255,.18); }
+    #controls [data-ctl=play] svg { width: 20px; height: 20px; }
     #controls .play-icon, #controls.paused .pause-icon { display: none; }
     #controls.paused .play-icon { display: block; }
-    body:not(.ui) { cursor: none; }
+    #meta { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 10px; padding: 0 4px; pointer-events: none !important;
+            text-shadow: 0 1px 2px #000a; }
+    #title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; opacity: .92; }
+    #time { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; opacity: .75; font-size: 12px; }
 
-    #panel { position: fixed; inset: 0; background: #1f1f23; color: #eee; color-scheme: dark;
-             overflow: auto; padding: 12px 16px 16px; box-sizing: border-box; user-select: text; cursor: auto; }
-    body.transparent #panel { border-radius: 12px; }
-    #panel[hidden] { display: none; }
-    #panel header { display: flex; align-items: center; justify-content: space-between;
-                    font: 600 14px system-ui, sans-serif; margin-bottom: 10px; }
-    #panel header button { border: 0; background: none; color: inherit; font-size: 20px; cursor: pointer; line-height: 1; }
-    #panel .extra { display: flex; gap: 8px; margin-top: 12px; }
-    #panel .extra button { font: 13px system-ui, sans-serif; padding: 4px 10px; cursor: pointer; }
+    /* seek bar along the bottom edge */
+    #scrub { position: fixed; left: 14px; right: 14px; bottom: 0; height: 16px; cursor: pointer; opacity: 0; pointer-events: none;
+             transition: opacity .2s; touch-action: none; }
+    body.ui.seekable #scrub { opacity: 1; pointer-events: auto; }
+    body.panel #scrub { left: calc(var(--pw) + 14px); }
+    #scrub .track { position: absolute; left: 0; right: 0; bottom: 6px; height: 3px; border-radius: 2px;
+                    background: rgba(255,255,255,.25); transition: height .15s, bottom .15s; overflow: hidden; }
+    #scrub:hover .track, #scrub.drag .track { height: 6px; bottom: 5px; }
+    #scrub .fill { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--accent, #4f8cff); }
+    #scrub .knob { position: absolute; bottom: 3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: #fff;
+                   box-shadow: 0 1px 4px #000a; transform: scale(0); transition: transform .15s; }
+    #scrub:hover .knob, #scrub.drag .knob { transform: none; bottom: 2px; }
+    #scrub .tip { position: absolute; bottom: 16px; padding: 2px 6px; border-radius: 5px; background: rgba(10,10,14,.85); color: #fff;
+                  font: 11.5px system-ui, sans-serif; font-variant-numeric: tabular-nums; transform: translateX(-50%);
+                  opacity: 0; transition: opacity .12s; white-space: nowrap; pointer-events: none; }
+    #scrub:hover .tip, #scrub.drag .tip { opacity: 1; }
+
+    #toast { position: fixed; left: 50%; top: 50%; padding: 6px 12px; border-radius: 8px; background: rgba(10,10,14,.82); color: #fff;
+             font: 600 13px system-ui, sans-serif; pointer-events: none; opacity: 0; transform: translate(-50%, -50%) scale(.94);
+             transition: opacity .18s, transform .18s; }
+    #toast.show { opacity: 1; transform: translate(-50%, -50%); }
+    body.panel #toast { left: calc(var(--pw) + (100vw - var(--pw)) / 2); }
+
+    /* settings drawer on the left */
+    #panel { position: fixed; left: 0; top: 0; bottom: 0; width: var(--pw); box-sizing: border-box; display: flex; flex-direction: column;
+             background: rgba(24,24,28,.97); color: #ececf0; box-shadow: 8px 0 30px rgba(0,0,0,.35);
+             transform: translateX(-102%); transition: transform .28s cubic-bezier(.2,.7,.2,1), visibility 0s .28s; visibility: hidden;
+             user-select: text; cursor: auto; --cpip-accent: var(--accent, #4f8cff); }
+    body.transparent #panel { border-radius: 12px 0 0 12px; }
+    body.panel #panel { transform: none; visibility: visible; transition: transform .28s cubic-bezier(.2,.7,.2,1); }
+    #panel header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 6px 14px; font: 600 15px system-ui, sans-serif; }
+    #panel header span { flex: 1; }
+    #panel .body { flex: 1; overflow: auto; padding: 0 8px 12px; overscroll-behavior: contain;
+                   scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+    #panel .extra { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid rgba(255,255,255,.08); }
+    #panel .extra:empty { display: none; }
+    #panel .extra button { flex: 1; font: 13px system-ui, sans-serif; padding: 7px 10px; cursor: pointer; color: inherit;
+                           background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.12); border-radius: 8px; }
+    #panel .extra button:hover { background: rgba(255,255,255,.16); }
+
+    /* smaller windows */
+    @media (max-width: 560px) { body.panel #cap, body.panel #scrub { visibility: hidden; } }
+    @media (max-width: 520px) { #title { display: none; } }
+    @media (max-width: 400px) { #controls [data-ctl=back], #controls [data-ctl=fwd] { display: none; } }
+    @media (max-width: 300px) { #time { display: none; } }
+    @media (max-height: 130px) {
+      #bar { padding: 4px 6px 10px; gap: 4px; }
+      .icon { width: 26px; height: 26px; border-radius: 7px; }
+      .icon svg { width: 15px; height: 15px; }
+      #controls .icon { width: 28px; }
+    }
   ` + CPIP_FORM_CSS;
   d.head.appendChild(style);
 
   d.body.innerHTML = `<div id="frame"></div><div id="cap"></div><div id="status"></div>
-    <div id="controls">
-      <button data-ctl="back" title="Back 5 seconds (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
-      <button data-ctl="play" title="Play / pause (Space)"><svg class="pause-icon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg class="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
-      <button data-ctl="fwd" title="Forward 5 seconds (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
+    <div id="bar">
+      <button id="gear" class="icon" title="Settings (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <div id="controls">
+        <button class="icon" data-ctl="back" title="Back 5 seconds (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
+        <button class="icon" data-ctl="play" title="Play / pause (Space)"><svg class="pause-icon" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg class="play-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg></button>
+        <button class="icon" data-ctl="fwd" title="Forward 5 seconds (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/><text x="12" y="16.5" font-size="10.5" font-family="system-ui,sans-serif" font-weight="700" fill="currentColor" stroke="none" text-anchor="middle">5</text></svg></button>
+      </div>
+      <div id="meta"><span id="title"></span><span id="time"></span></div>
+      <button id="close" class="icon" title="Close" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
-    <button id="gear" title="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.830 2.830l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.820l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-    <div id="panel" hidden><header><span>Captions settings</span><button id="done" title="Close settings">×</button></header><div id="form"></div><div class="extra"></div></div>`;
+    <div id="scrub"><div class="track"><div class="fill"></div></div><div class="knob"></div><div class="tip"></div></div>
+    <div id="toast"></div>
+    <aside id="panel" inert><header><span>Settings</span><button id="done" class="icon" title="Close settings (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button></header>
+      <div class="body"><div id="form"></div></div><div class="extra"></div></aside>`;
+  if (opts.onClose) d.getElementById("close").hidden = false;
 
   const $ = (id) => d.getElementById(id);
   const cap = $("cap"), statusEl = $("status"), panel = $("panel"), controls = $("controls");
+  const scrub = $("scrub"), titleEl = $("title"), timeEl = $("time"), toastEl = $("toast");
+  const panelOpen = () => d.body.classList.contains("panel");
   d.body.classList.toggle("transparent", !!opts.transparent);
   d.addEventListener("contextmenu", (e) => { if (!e.target.closest("#panel")) e.preventDefault(); });
 
@@ -118,29 +188,98 @@ function cpipCreateView(win, opts = {}) {
     panel.querySelector(".extra").appendChild(el);
   }
 
-  // The gear and controls only show while the mouse is over the window.
+  // The bar and seek bar only show while the mouse is over the window.
   const showUi = () => {
     d.body.classList.add("ui");
     win.clearTimeout(hideTimer);
     hideTimer = win.setTimeout(() => {
-      if (panel.hidden && !d.querySelector("#gear:hover, #controls:hover")) d.body.classList.remove("ui");
-    }, 1800);
+      if (!d.querySelector("#bar :hover, #scrub:hover, #scrub.drag")) d.body.classList.remove("ui");
+    }, 2200);
   };
   d.addEventListener("mousemove", showUi);
-  d.documentElement.addEventListener("mouseleave", () => { if (panel.hidden) d.body.classList.remove("ui"); });
+  d.addEventListener("mousedown", showUi);
+  d.documentElement.addEventListener("mouseleave", () => { if (!scrub.classList.contains("drag")) d.body.classList.remove("ui"); });
 
   $("gear").addEventListener("click", () => openPanel());
   $("done").addEventListener("click", () => closePanel());
+  $("close")?.addEventListener("click", () => opts.onClose());
   controls.addEventListener("click", (e) => {
     const ctl = e.target.closest("[data-ctl]")?.dataset.ctl;
     if (ctl) control(ctl);
   });
   d.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closePanel(); return; }
-    if (!panel.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target.closest?.("input, select, textarea")) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "s" || e.key === "S") { e.preventDefault(); panelOpen() ? closePanel() : openPanel(); return; }
+    if (panelOpen() && e.target.closest?.("#panel")) return;
     const ctl = { " ": "play", k: "play", ArrowLeft: "back", j: "back", ArrowRight: "fwd", l: "fwd" }[e.key];
-    if (ctl) { e.preventDefault(); control(ctl); }
+    if (ctl) { e.preventDefault(); control(ctl); showUi(); }
   });
+
+  // Ctrl + mouse wheel changes the text size.
+  d.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey || e.target.closest("#panel")) return;
+    e.preventDefault();
+    const size = Math.max(12, Math.min(120, Math.round(settings.fontSize + (e.deltaY < 0 ? 2 : -2))));
+    if (size === settings.fontSize) return;
+    applySettings({ ...settings, fontSize: size });
+    if (panelOpen()) rebuildForm();
+    toast(`Size ${size}px`);
+    opts.onSetting?.("fontSize", size);
+  }, { passive: false });
+
+  let toastTimer = 0;
+  function toast(text) {
+    toastEl.textContent = text;
+    toastEl.classList.add("show");
+    win.clearTimeout(toastTimer);
+    toastTimer = win.setTimeout(() => toastEl.classList.remove("show"), 900);
+  }
+
+  // Seek bar: click or drag anywhere along it.
+  const fmt = (ms) => {
+    const t = Math.max(0, Math.floor(ms / 1000));
+    const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = String(t % 60).padStart(2, "0");
+    return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+  };
+  const scrubAt = (e) => {
+    const r = scrub.getBoundingClientRect();
+    return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (meta.duration || 0);
+  };
+  scrub.addEventListener("pointermove", (e) => {
+    const tip = scrub.querySelector(".tip");
+    const r = scrub.getBoundingClientRect();
+    tip.textContent = fmt(scrubAt(e));
+    tip.style.left = Math.max(18, Math.min(r.width - 18, e.clientX - r.left)) + "px";
+    if (scrub.classList.contains("drag")) previewSeek(scrubAt(e));
+  });
+  scrub.addEventListener("pointerdown", (e) => {
+    if (!meta.duration) return;
+    e.preventDefault();
+    scrub.setPointerCapture(e.pointerId);
+    scrub.classList.add("drag");
+    previewSeek(scrubAt(e));
+  });
+  const endDrag = (e) => {
+    if (!scrub.classList.contains("drag")) return;
+    scrub.classList.remove("drag");
+    const at = scrubAt(e);
+    seekPreview = null;
+    seek(at);
+  };
+  scrub.addEventListener("pointerup", endDrag);
+  scrub.addEventListener("pointercancel", () => { scrub.classList.remove("drag"); seekPreview = null; });
+
+  let seekPreview = null;
+  function previewSeek(ms) { seekPreview = ms; drawProgress(ms, true); }
+
+  function seek(ms) {
+    opts.onControl?.("seek", ms);
+    clearHistory();
+    if (pb && !opts.clock) { pb = { ...pb, time: ms, recv: performance.now() }; lastT = ms; }
+    drawProgress(ms, true);
+  }
 
   function control(ctl) {
     opts.onControl?.(ctl);
@@ -152,27 +291,80 @@ function cpipCreateView(win, opts = {}) {
       lastT = pb.time;
       controls.classList.toggle("paused", pb.paused);
     }
+    if (ctl !== "play") toast(ctl === "back" ? "− 5 s" : "+ 5 s");
   }
 
-  function rebuildForm() {
-    $("form").replaceChildren(cpipBuildSettingsForm(d, settings, (k, v) => opts.onSetting?.(k, v)));
-  }
-
-  function openPanel() {
-    if (!panel.hidden) return;
-    rebuildForm();
-    panel.hidden = false;
-    if (opts.onPanel) { opts.onPanel(true); return; }
-    // Grow a small window so the settings fit, then shrink back afterwards.
-    if (win.innerHeight < 420 || win.innerWidth < 360) {
-      restoreSize = [win.outerWidth, win.outerHeight];
-      try { win.resizeTo(Math.max(win.outerWidth, 380), Math.max(win.outerHeight, 480)); } catch {}
+  // Video title and length, for the bar.
+  const meta = { title: "", duration: 0, shownSec: -1 };
+  function setMeta(title, duration) {
+    title = title || "";
+    if (title !== meta.title) {
+      meta.title = title;
+      titleEl.textContent = title;
+      titleEl.title = title;
+      opts.onTitle?.(title);
+    }
+    duration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+    if (duration !== meta.duration) {
+      meta.duration = duration;
+      meta.shownSec = -1;
+      d.body.classList.toggle("seekable", duration > 0);
     }
   }
 
+  function drawProgress(t, force) {
+    if (t == null) { timeEl.textContent = ""; return; }
+    const sec = Math.floor(t / 1000);
+    if (sec === meta.shownSec && !force) return;
+    meta.shownSec = sec;
+    timeEl.textContent = meta.duration ? `${fmt(t)} / ${fmt(meta.duration)}` : fmt(t);
+    if (meta.duration) {
+      const pct = Math.min(100, (t / meta.duration) * 100) + "%";
+      scrub.querySelector(".fill").style.width = pct;
+      scrub.querySelector(".knob").style.left = pct;
+    }
+  }
+
+  function applySettings(next) {
+    settings = next;
+    if (settings.karaoke !== karaokeShown) {
+      karaokeShown = settings.karaoke;
+      resetLines(); // karaoke lines are built differently
+    }
+    restyle();
+    dirty = true;
+  }
+
+  // Changes show straight away here, then go to the add-on to be saved.
+  function rebuildForm() {
+    const keepScroll = panel.querySelector(".body").scrollTop;
+    $("form").replaceChildren(cpipBuildSettingsForm(d, settings, (k, v) => {
+      if (k !== null) applySettings({ ...settings, [k]: v });
+      opts.onSetting?.(k, v);
+    }));
+    panel.querySelector(".body").scrollTop = keepScroll;
+  }
+
+  function openPanel() {
+    if (panelOpen()) return;
+    rebuildForm();
+    if (opts.onPanel) opts.onPanel(true);
+    // Grow a small window so the settings fit, then shrink back afterwards.
+    else if (win.innerHeight < 440 || win.innerWidth < 640) {
+      restoreSize = [win.outerWidth, win.outerHeight];
+      try { win.resizeTo(Math.max(win.outerWidth, 660), Math.max(win.outerHeight, 480)); } catch {}
+    }
+    panel.inert = false;
+    d.body.classList.add("panel");
+    dirty = true;
+    win.setTimeout(() => panel.querySelector(".cpip-tab[aria-selected=true]")?.focus({ preventScroll: true }), 60);
+  }
+
   function closePanel() {
-    if (panel.hidden) return;
-    panel.hidden = true;
+    if (!panelOpen()) return;
+    d.body.classList.remove("panel");
+    panel.inert = true;
+    dirty = true;
     if (opts.onPanel) { opts.onPanel(false); return; }
     if (restoreSize) {
       try { win.resizeTo(...restoreSize); } catch {}
@@ -211,6 +403,7 @@ function cpipCreateView(win, opts = {}) {
       const c = opts.clock();
       if (!c) return null;
       controls.classList.toggle("paused", c.paused);
+      setMeta(c.title, c.duration);
       return c.time;
     }
     if (!pb) return null;
@@ -265,6 +458,7 @@ function cpipCreateView(win, opts = {}) {
         active = fallback;
         key = "fallback";
       }
+      if (seekPreview == null) drawProgress(t);
       const shown = withHistory(active, key, t ?? 0);
       const status = shown.length || track ? "" : hostStatus;
       if (dirty || shown !== lastShown || status !== lastStatus) {
@@ -419,14 +613,12 @@ function cpipCreateView(win, opts = {}) {
 
   return {
     setSettings(s) {
-      settings = { ...CPIP_DEFAULTS, ...s };
-      if (settings.karaoke !== karaokeShown) {
-        karaokeShown = settings.karaoke;
-        resetLines(); // karaoke lines are built differently
-      }
-      restyle();
-      if (!panel.hidden) rebuildForm();
-      dirty = true;
+      const next = { ...CPIP_DEFAULTS, ...s };
+      // Changes made in this window are already applied; only rebuild the form for
+      // changes made elsewhere (so a slider being dragged isn't replaced).
+      const changed = Object.keys(next).some((k) => next[k] !== settings[k]);
+      applySettings(next);
+      if (changed && panelOpen()) rebuildForm();
     },
     setTrack(t) {
       const id = t ? t.id : null;
@@ -438,6 +630,7 @@ function cpipCreateView(win, opts = {}) {
       pb = { time: p.time, paused: !!p.paused, rate: p.rate || 1, recv: performance.now() };
       if (p.paused || Math.abs(p.time - lastT) > 400) lastT = p.time; // seeks and pauses jump directly
       controls.classList.toggle("paused", pb.paused);
+      setMeta(p.title, p.duration);
     },
     setFallback(l) {
       if (l.join("\n") !== fallback.join("\n")) { fallback = l; dirty = true; }

@@ -48,7 +48,7 @@
 
   browser.runtime.onMessage.addListener((msg) => {
     if (msg?.type === "track") setTrack(msg.track);
-    else if (msg?.type === "control") control(msg.ctl);
+    else if (msg?.type === "control") control(msg.ctl, msg.at);
     else if (msg?.type === "toggleDock") toggleDock();
     else if (msg?.type === "status") return Promise.resolve({ open: !!dock, hasDocPip: hasDocPip() });
   });
@@ -94,7 +94,15 @@
       time: v ? v.currentTime * 1000 : 0,
       paused: v ? v.paused : true,
       rate: v ? v.playbackRate || 1 : 1,
+      duration: v && Number.isFinite(v.duration) ? v.duration * 1000 : 0,
+      title: videoTitle(),
     }).catch(() => {});
+  }
+
+  function videoTitle() {
+    const t = document.querySelector("#movie_player .ytp-title-link")?.textContent?.trim() ||
+      document.title.replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube\s*$/, "");
+    return t === "YouTube" ? "" : t;
   }
 
   // What YouTube is drawing on screen (used when no caption file was captured).
@@ -117,10 +125,12 @@
   }
 
   // Playback buttons act on YouTube's own <video>, so the player UI stays in sync.
-  function control(ctl) {
+  function control(ctl, at) {
     const v = getVideo();
     if (!v) return;
-    if (ctl === "play") {
+    if (ctl === "seek" && Number.isFinite(at)) {
+      v.currentTime = Math.max(0, at / 1000);
+    } else if (ctl === "play") {
       if (v.paused) v.play().catch(() => {}); else v.pause();
     } else if (ctl === "back" || ctl === "fwd") {
       const end = Number.isFinite(v.duration) ? v.duration : Infinity;
@@ -202,9 +212,13 @@
     view = cpipCreateView(pipWin, {
       onSetting: saveSetting,
       onControl: control,
+      onClose: () => pipWin?.close(),
       clock: () => {
         const v = getVideo();
-        return v ? { time: v.currentTime * 1000, paused: v.paused } : null;
+        return v ? {
+          time: v.currentTime * 1000, paused: v.paused,
+          duration: Number.isFinite(v.duration) ? v.duration * 1000 : 0, title: videoTitle(),
+        } : null;
       },
     });
     view.setSettings(settings);

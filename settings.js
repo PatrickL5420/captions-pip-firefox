@@ -60,27 +60,33 @@ const CPIP_ANIMS = [
   ["wipe", "Wipe"],
 ];
 
+// Settings, by tab. "hint" is shown under a field.
+const CPIP_GROUPS = [["text", "Text"], ["look", "Look"], ["motion", "Motion"], ["general", "General"]];
+
 const CPIP_FIELDS = [
-  { key: "displayMode", label: "Show in", type: "select", options: [["app", "Desktop app"], ["browser", "Browser pop-out"]] },
-  { key: "autoOpen", label: "Open the desktop app when a video plays", type: "checkbox" },
-  { key: "fontFamily", label: "Font", type: "font" },
-  { key: "fontSize", label: "Size", type: "range", min: 12, max: 120, step: 1, unit: "px" },
-  { key: "fontWeight", label: "Weight", type: "select", options: [[300, "Light"], [400, "Regular"], [600, "Semibold"], [700, "Bold"], [900, "Black"]] },
-  { key: "lineHeight", label: "Line spacing", type: "range", min: 1, max: 2, step: 0.05 },
-  { key: "maxLines", label: "Max lines", type: "range", min: 1, max: 6, step: 1 },
-  { key: "align", label: "Align", type: "select", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]] },
-  { key: "textColor", label: "Text", type: "color" },
-  { key: "bgColor", label: "Background", type: "color" },
-  { key: "bgOpacity", label: "Bg. opacity (app)", type: "range", min: 0, max: 100, step: 5, unit: "%" },
-  { key: "outline", label: "Text outline", type: "checkbox" },
-  { key: "appearAnim", label: "Appear", type: "select", options: CPIP_ANIMS },
-  { key: "animMs", label: "Anim. speed", type: "range", min: 0, max: 800, step: 10, unit: "ms" },
-  { key: "smoothScroll", label: "Smoothly scroll lines up", type: "checkbox" },
-  { key: "keepHistory", label: "Keep previous lines on screen", type: "checkbox" },
-  { key: "fadeOld", label: "Fade older lines", type: "checkbox" },
-  { key: "karaoke", label: "Karaoke: light up words as they're spoken", type: "checkbox" },
-  { key: "autoEnableCC", label: "Turn on CC automatically", type: "checkbox" },
-  { key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
+  { group: "text", key: "fontFamily", label: "Font", type: "font" },
+  { group: "text", key: "fontSize", label: "Size", type: "range", min: 12, max: 120, step: 1, unit: "px" },
+  { group: "text", key: "fontWeight", label: "Weight", type: "select", options: [[300, "Light"], [400, "Regular"], [600, "Semibold"], [700, "Bold"], [900, "Black"]] },
+  { group: "text", key: "align", label: "Align", type: "segmented", options: [["left", "Left"], ["center", "Center"], ["right", "Right"]] },
+  { group: "text", key: "lineHeight", label: "Line spacing", type: "range", min: 1, max: 2, step: 0.05 },
+  { group: "text", key: "maxLines", label: "Lines", type: "range", min: 1, max: 6, step: 1 },
+
+  { group: "look", key: "textColor", label: "Text colour", type: "color" },
+  { group: "look", key: "outline", label: "Text outline", type: "checkbox" },
+  { group: "look", key: "bgColor", label: "Background", type: "color" },
+  { group: "look", key: "bgOpacity", label: "Background opacity", type: "range", min: 0, max: 100, step: 5, unit: "%", hint: "Desktop app only. 0% lets the desktop show through." },
+  { group: "look", key: "fadeOld", label: "Fade older lines", type: "checkbox" },
+  { group: "look", key: "karaoke", label: "Karaoke", type: "checkbox", hint: "Light up words as they're spoken." },
+
+  { group: "motion", key: "appearAnim", label: "New lines", type: "select", options: CPIP_ANIMS },
+  { group: "motion", key: "animMs", label: "Speed", type: "range", min: 0, max: 800, step: 10, unit: "ms" },
+  { group: "motion", key: "smoothScroll", label: "Smoothly scroll lines up", type: "checkbox" },
+  { group: "motion", key: "keepHistory", label: "Keep previous lines on screen", type: "checkbox" },
+
+  { group: "general", key: "displayMode", label: "Show captions in", type: "segmented", options: [["app", "Desktop app"], ["browser", "Browser"]] },
+  { group: "general", key: "autoOpen", label: "Open the app when a video plays", type: "checkbox" },
+  { group: "general", key: "autoEnableCC", label: "Turn on CC automatically", type: "checkbox" },
+  { group: "general", key: "hideOnPage", label: "Hide captions on the video", type: "checkbox" },
 ];
 
 // Settings are saved in the add-on's local storage (on this computer only).
@@ -118,7 +124,7 @@ const cpipInstalledFonts = (() => {
 // that also accepts any other installed font name.
 function cpipBuildFontPicker(doc, value, onPick) {
   const wrap = doc.createElement("div");
-  wrap.className = "cpip-font";
+  wrap.className = "cpip-fontpick";
 
   const button = doc.createElement("button");
   button.type = "button";
@@ -209,24 +215,81 @@ function cpipBuildFontPicker(doc, value, onPick) {
   return wrap;
 }
 
-// Builds the form inside `doc` (can be another window's document).
+// Builds the form inside `doc` (can be another window's document), one tab per group.
 // onChange(key, value) is called whenever a field changes; onChange(null) resets.
+// The open tab is remembered for the life of the page.
+let cpipOpenTab = CPIP_GROUPS[0][0];
 function cpipBuildSettingsForm(doc, values, onChange) {
   const form = doc.createElement("form");
   form.className = "cpip-form";
   form.addEventListener("submit", (e) => e.preventDefault());
 
+  const tabs = doc.createElement("div");
+  tabs.className = "cpip-tabs";
+  tabs.setAttribute("role", "tablist");
+  form.appendChild(tabs);
+  const pages = {};
+  const showTab = (g) => {
+    cpipOpenTab = g;
+    for (const t of tabs.children) t.setAttribute("aria-selected", String(t.dataset.group === g));
+    for (const [k, p] of Object.entries(pages)) p.hidden = k !== g;
+  };
+  for (const [g, label] of CPIP_GROUPS) {
+    const t = doc.createElement("button");
+    t.type = "button";
+    t.className = "cpip-tab";
+    t.setAttribute("role", "tab");
+    t.dataset.group = g;
+    t.textContent = label;
+    t.addEventListener("click", () => showTab(g));
+    tabs.appendChild(t);
+    const page = doc.createElement("div");
+    page.className = "cpip-page";
+    page.setAttribute("role", "tabpanel");
+    pages[g] = page;
+    form.appendChild(page);
+  }
+
   for (const f of CPIP_FIELDS) {
-    const row = doc.createElement(f.type === "font" ? "div" : "label");
-    row.className = "cpip-row" + (f.type === "checkbox" ? " cpip-check" : "");
-    const name = doc.createElement("span");
-    name.textContent = f.label;
-    row.appendChild(name);
+    const row = doc.createElement(f.type === "font" || f.type === "segmented" ? "div" : "label");
+    row.className = "cpip-row cpip-" + f.type;
+    const head = doc.createElement("span");
+    head.className = "cpip-label";
+    head.textContent = f.label;
+    row.appendChild(head);
     const current = values[f.key] ?? CPIP_DEFAULTS[f.key];
+    pages[f.group].appendChild(row);
+    const addHint = () => {
+      if (!f.hint) return;
+      const h = doc.createElement("small");
+      h.className = "cpip-hint";
+      h.textContent = f.hint;
+      row.appendChild(h);
+    };
 
     if (f.type === "font") {
       row.appendChild(cpipBuildFontPicker(doc, current, (v) => onChange(f.key, v)));
-      form.appendChild(row);
+      addHint();
+      continue;
+    }
+    if (f.type === "segmented") {
+      const seg = doc.createElement("div");
+      seg.className = "cpip-seg";
+      seg.setAttribute("role", "radiogroup");
+      for (const [v, text] of f.options) {
+        const b = doc.createElement("button");
+        b.type = "button";
+        b.textContent = text;
+        b.setAttribute("role", "radio");
+        b.setAttribute("aria-checked", String(String(v) === String(current)));
+        b.addEventListener("click", () => {
+          for (const o of seg.children) o.setAttribute("aria-checked", String(o === b));
+          onChange(f.key, v);
+        });
+        seg.appendChild(b);
+      }
+      row.appendChild(seg);
+      addHint();
       continue;
     }
 
@@ -244,14 +307,26 @@ function cpipBuildSettingsForm(doc, values, onChange) {
       input.type = f.type;
       for (const a of ["min", "max", "step"]) if (f[a] != null) input[a] = f[a];
     }
-
-    if (f.type === "checkbox") input.checked = !!current;
-    else input.value = current;
+    if (f.type === "checkbox") {
+      input.className = "cpip-switch";
+      input.setAttribute("role", "switch");
+      input.checked = !!current;
+    } else input.value = current;
 
     let readout = null;
+    const fill = () => {
+      if (f.type !== "range") return;
+      const pct = ((parseFloat(input.value) - f.min) / (f.max - f.min)) * 100;
+      input.style.setProperty("--fill", pct + "%");
+    };
     if (f.type === "range") {
       readout = doc.createElement("output");
       readout.textContent = current + (f.unit || "");
+      fill();
+    }
+    if (f.type === "color") {
+      readout = doc.createElement("output");
+      readout.textContent = String(current).toUpperCase();
     }
 
     const read = () => {
@@ -262,53 +337,108 @@ function cpipBuildSettingsForm(doc, values, onChange) {
       }
       return input.value.trim() || CPIP_DEFAULTS[f.key];
     };
-    input.addEventListener(f.type === "range" ? "input" : "change", () => {
+    input.addEventListener(f.type === "range" || f.type === "color" ? "input" : "change", () => {
       const v = read();
-      if (readout) readout.textContent = v + (f.unit || "");
+      if (readout) readout.textContent = f.type === "color" ? String(v).toUpperCase() : v + (f.unit || "");
+      fill();
       onChange(f.key, v);
     });
 
+    if (readout) head.appendChild(readout);
     row.appendChild(input);
-    if (readout) row.appendChild(readout);
-    form.appendChild(row);
+    addHint();
   }
 
   const reset = doc.createElement("button");
   reset.type = "button";
   reset.className = "cpip-reset";
-  reset.textContent = "Reset to defaults";
+  reset.textContent = "Reset all to defaults";
   reset.addEventListener("click", () => onChange(null, null));
-  form.appendChild(reset);
+  pages.general.appendChild(reset);
+
+  showTab(pages[cpipOpenTab] ? cpipOpenTab : CPIP_GROUPS[0][0]);
   return form;
 }
 
 // CSS for the form, shared by the popup and the pop-out window.
+// Colours follow the page's colour scheme; set --cpip-accent to change the accent.
 const CPIP_FORM_CSS = `
-.cpip-form { display: grid; gap: 8px; font: 13px/1.3 system-ui, sans-serif; }
-.cpip-row { display: grid; grid-template-columns: 96px 1fr auto; align-items: center; gap: 8px; }
-.cpip-row.cpip-check { grid-template-columns: 1fr auto; }
-.cpip-row select { width: 100%; box-sizing: border-box; padding: 3px 6px; font: inherit; }
-.cpip-row input[type=range] { width: 100%; }
-.cpip-row input[type=color] { width: 44px; height: 24px; padding: 0; border: 0; background: none; }
-.cpip-row output { min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; opacity: .7; }
-.cpip-reset { justify-self: start; margin-top: 4px; font: inherit; padding: 4px 10px; cursor: pointer; }
+.cpip-form { --acc: var(--cpip-accent, #4f8cff); --line: color-mix(in srgb, currentColor 16%, transparent);
+  --soft: color-mix(in srgb, currentColor 7%, transparent);
+  display: flex; flex-direction: column; gap: 4px; font: 13px/1.35 system-ui, sans-serif; }
+.cpip-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--soft); margin-bottom: 6px; }
+.cpip-tab { flex: 1; border: 0; background: none; color: inherit; font: 600 12px system-ui, sans-serif;
+  padding: 6px 4px; border-radius: 7px; cursor: pointer; opacity: .65; transition: background .15s, opacity .15s; }
+.cpip-tab:hover { opacity: 1; }
+.cpip-tab[aria-selected="true"] { opacity: 1; background: var(--acc); color: #fff; }
+.cpip-page { display: flex; flex-direction: column; gap: 2px; animation: cpip-in .18s ease; }
+.cpip-page[hidden] { display: none; }
+@keyframes cpip-in { from { opacity: 0; transform: translateY(4px); } }
 
-.cpip-font { position: relative; grid-column: 2 / 4; }
-.cpip-font-btn { width: 100%; text-align: left; font-size: 16px; padding: 4px 26px 4px 8px; cursor: pointer;
-  border: 1px solid #8886; border-radius: 4px; background: Field; color: FieldText; position: relative;
+.cpip-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px;
+  padding: 8px 6px; border-radius: 8px; }
+.cpip-row:hover { background: var(--soft); }
+.cpip-label { display: flex; justify-content: space-between; gap: 8px; min-width: 0; }
+.cpip-label output { opacity: .6; font-variant-numeric: tabular-nums; }
+.cpip-hint { grid-column: 1 / -1; opacity: .55; font-size: 11.5px; margin-top: -2px; }
+.cpip-row.cpip-range .cpip-label, .cpip-row.cpip-font .cpip-label, .cpip-row.cpip-segmented .cpip-label { grid-column: 1 / -1; }
+.cpip-row.cpip-range input, .cpip-row > .cpip-fontpick, .cpip-seg { grid-column: 1 / -1; }
+
+.cpip-row select { min-width: 130px; padding: 5px 8px; font: inherit; color: inherit; background: var(--soft);
+  border: 1px solid var(--line); border-radius: 7px; }
+.cpip-row select option { color: initial; }
+.cpip-row input[type=color] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--line);
+  border-radius: 7px; background: none; cursor: pointer; }
+.cpip-row input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.cpip-row input[type=color]::-webkit-color-swatch { border: 0; border-radius: 5px; }
+.cpip-row input[type=color]::-moz-color-swatch { border: 0; border-radius: 5px; }
+
+.cpip-range input { -webkit-appearance: none; appearance: none; width: 100%; height: 18px; margin: 0;
+  background: transparent; cursor: pointer; }
+.cpip-range input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--acc) var(--fill, 0%), var(--line) var(--fill, 0%)); }
+.cpip-range input::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+.cpip-range input::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--acc); }
+.cpip-range input::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6px;
+  border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 4px #0007; transition: transform .1s; }
+.cpip-range input::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 0;
+  box-shadow: 0 1px 4px #0007; }
+.cpip-range input:active::-webkit-slider-thumb { transform: scale(1.2); }
+
+.cpip-switch { -webkit-appearance: none; appearance: none; position: relative; width: 36px; height: 20px; margin: 0;
+  border-radius: 10px; background: var(--line); cursor: pointer; transition: background .18s; flex: none; }
+.cpip-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px #0006; transition: transform .18s cubic-bezier(.2,.7,.2,1); }
+.cpip-switch:checked { background: var(--acc); }
+.cpip-switch:checked::after { transform: translateX(16px); }
+
+.cpip-seg { display: flex; padding: 2px; gap: 2px; border-radius: 8px; background: var(--soft); }
+.cpip-seg button { flex: 1; border: 0; background: none; color: inherit; font: inherit; padding: 5px 6px;
+  border-radius: 6px; cursor: pointer; opacity: .7; }
+.cpip-seg button:hover { opacity: 1; }
+.cpip-seg button[aria-checked="true"] { opacity: 1; background: color-mix(in srgb, currentColor 18%, transparent); font-weight: 600; }
+
+.cpip-reset { align-self: flex-start; margin: 8px 6px 2px; font: inherit; padding: 6px 12px; cursor: pointer;
+  color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 7px; }
+.cpip-reset:hover { background: color-mix(in srgb, #e5484d 22%, transparent); }
+
+.cpip-fontpick { position: relative; }
+.cpip-font-btn { width: 100%; text-align: left; font-size: 16px; padding: 6px 28px 6px 10px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--soft); color: inherit; position: relative;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cpip-font-btn::after { content: "▾"; position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+.cpip-font-btn::after { content: "▾"; position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
   font: 12px system-ui, sans-serif; opacity: .7; }
 .cpip-font-pop { position: absolute; z-index: 10; left: 0; right: 0; top: calc(100% + 4px);
-  background: Field; color: FieldText; border: 1px solid #8886; border-radius: 6px;
-  box-shadow: 0 8px 24px #0006; padding: 6px; }
+  background: Canvas; color: CanvasText; border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 10px 30px #0008; padding: 6px; }
 .cpip-font-pop[hidden] { display: none; }
-.cpip-font-pop input { width: 100%; box-sizing: border-box; padding: 4px 6px; font: 13px system-ui, sans-serif; margin-bottom: 4px; }
+.cpip-font-pop input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: 13px system-ui, sans-serif; margin-bottom: 4px;
+  color: inherit; background: var(--soft, transparent); border: 1px solid #8886; border-radius: 6px; }
 .cpip-font-list { max-height: 220px; overflow-y: auto; }
-.cpip-font-opt { font-size: 17px; padding: 5px 8px; border-radius: 4px; cursor: pointer;
+.cpip-font-opt { font-size: 17px; padding: 5px 8px; border-radius: 5px; cursor: pointer;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cpip-font-opt[aria-selected="true"] { font-weight: 700; }
-.cpip-font-opt.cpip-active { background: Highlight; color: HighlightText; }
+.cpip-font-opt.cpip-active { background: var(--cpip-accent, Highlight); color: #fff; }
 `;
 
-if (typeof module !== "undefined") module.exports = { CPIP_DEFAULTS, CPIP_FIELDS };
+if (typeof module !== "undefined") module.exports = { CPIP_DEFAULTS, CPIP_FIELDS, CPIP_GROUPS };

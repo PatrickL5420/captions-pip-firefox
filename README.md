@@ -46,13 +46,15 @@ and delete the folder.
 The add-on and the app update independently: the messages between them don't change with versions.
 
 ## Using the window
-- **Move it:** drag anywhere on the captions. **Resize it:** drag its edges.
-- **Hover** to see its outline, the playback controls (back 5 s, play/pause, forward 5 s) and the
-  settings gear. With the window focused: Space or K plays/pauses, ← → (or J / L) jump 5 seconds,
-  Esc closes the settings.
-- **Close it** from the settings panel (**Close captions window**), the toolbar popup, or Alt+Shift+C.
-  Once closed, it stays closed until you open it again from the toolbar (or restart the browser).
-- The app remembers where you put it.
+- Hover over the window to show its bar: **settings** (gear) on the left, back 5 s / play-pause /
+  forward 5 s, the video's title and time, and **close** (×) on the right. A seek bar runs along the
+  bottom edge: click or drag it to jump.
+- Drag the window from anywhere; resize it from its edges.
+- The window has a taskbar button showing the video's title; right-click it → **Close window** also closes it.
+- Keys (click the window first): Space/K play-pause, ←/J and →/L skip 5 s, S settings, Esc closes settings.
+- **Ctrl + mouse wheel** over the captions changes the text size.
+- Settings open in a drawer on the left, with the captions still showing beside it so you see
+  changes as you make them. The window grows to fit and shrinks back when you close it.
 
 ## Settings
 In the window's gear panel and in the toolbar popup. They're saved in the add-on (on this

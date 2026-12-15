@@ -3,11 +3,18 @@
 <head>
   <meta charset="utf-8">
   <style>
+    :root { color-scheme: light dark; }
     body { font: 13px/1.4 system-ui, sans-serif; width: 300px; margin: 0; padding: 12px; }
+    @media (prefers-color-scheme: dark) { body { background: #1f1f24; color: #ececf0; } }
     h1 { font-size: 15px; margin: 0 0 10px; }
-    button#toggle { width: 100%; padding: 8px; font: inherit; font-weight: 600; cursor: pointer; }
-    .note { color: #777; font-size: 12px; margin-top: 8px; }
-    hr { border: 0; border-top: 1px solid #ddd; margin: 12px 0; }
+    button#toggle { width: 100%; padding: 9px; font: inherit; font-weight: 600; cursor: pointer; border: 0; border-radius: 8px;
+      background: #4f8cff; color: #fff; transition: filter .15s; }
+    button#toggle:hover { filter: brightness(1.08); }
+    button#toggle:disabled { opacity: .6; cursor: default; }
+    .note { opacity: .65; font-size: 12px; margin-top: 8px; }
+    .note:empty { display: none; }
+    .note a { color: #4f8cff; }
+    hr { border: 0; border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent); margin: 12px 0; }
   </style>
 </head>
 <body>

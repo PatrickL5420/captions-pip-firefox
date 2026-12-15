@@ -2,8 +2,9 @@
 //
 // Started by Firefox/Zen through native messaging: messages arrive on stdin and
 // go out on stdout, each as a 4-byte little-endian length followed by UTF-8 JSON.
-// The window is borderless, transparent and always on top; the captions are
-// drawn by the same renderer the extension uses (renderer.js), in WebView2.
+// The window is borderless, transparent and always on top, with a taskbar button
+// (right-click it to close); the captions are drawn by the same renderer the
+// extension uses (renderer.js), in WebView2.
 //
 // Double-clicking the .exe (no arguments) installs it instead: it copies itself
 // to %LOCALAPPDATA%\CaptionsPiP and registers itself with the browser.
@@ -20,13 +21,14 @@ use std::time::{Duration, Instant};
 use tao::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
-use tao::window::{ResizeDirection, WindowBuilder};
+use tao::window::{Icon, ResizeDirection, WindowBuilder};
 use wry::WebViewBuilder;
 
 const SETTINGS_JS: &str = include_str!("../../settings.js");
 const CAPTIONS_JS: &str = include_str!("../../captions.js");
 const RENDERER_JS: &str = include_str!("../../renderer.js");
 const APP_JS: &str = include_str!("app.js");
+const ICON_RGBA: &[u8] = include_bytes!("../assets/icon-64.rgba");
 
 enum UserEvent {
     FromBrowser(String),
@@ -112,7 +114,8 @@ fn run_window() {
     });
 
     let mut builder = WindowBuilder::new()
-        .with_title("Captions")
+        .with_title("Captions PiP")
+        .with_window_icon(Icon::from_rgba(ICON_RGBA.to_vec(), 64, 64).ok())
         .with_decorations(false)
         .with_transparent(true)
         .with_always_on_top(true)
@@ -122,7 +125,9 @@ fn run_window() {
     #[cfg(windows)]
     {
         use tao::platform::windows::WindowBuilderExtWindows;
-        builder = builder.with_undecorated_shadow(false).with_skip_taskbar(true);
+        builder = builder
+            .with_undecorated_shadow(false)
+            .with_taskbar_icon(Icon::from_rgba(ICON_RGBA.to_vec(), 64, 64).ok());
     }
 
     // Restore the last position if it is still on a screen; otherwise bottom centre.
@@ -232,17 +237,26 @@ fn run_window() {
                     };
                     let _ = window.drag_resize_window(dir);
                 } else if msg == "panel:open" && panel_restore.is_none() {
-                    // Grow the window for the settings panel, keeping its bottom edge in place.
+                    // Make room for the settings drawer (on the left) next to the captions,
+                    // keeping the bottom-left corner in place and the window on its screen.
                     if let Ok(pos) = window.outer_position() {
                         let size = window.inner_size();
                         let scale = window.scale_factor();
-                        let need = PhysicalSize::new(
-                            size.width.max((420.0 * scale) as u32),
-                            size.height.max((560.0 * scale) as u32),
+                        let mut need = PhysicalSize::new(
+                            size.width.max((680.0 * scale) as u32),
+                            size.height.max((470.0 * scale) as u32),
                         );
                         panel_restore = Some((pos, size));
-                        let y = (pos.y - (need.height as i32 - size.height as i32)).max(0);
-                        window.set_outer_position(PhysicalPosition::new(pos.x, y));
+                        let mut x = pos.x;
+                        let mut y = pos.y - (need.height as i32 - size.height as i32);
+                        if let Some(m) = window.current_monitor() {
+                            let (mp, ms) = (m.position(), m.size());
+                            need.width = need.width.min(ms.width);
+                            need.height = need.height.min(ms.height);
+                            x = x.min(mp.x + ms.width as i32 - need.width as i32).max(mp.x);
+                            y = y.min(mp.y + ms.height as i32 - need.height as i32).max(mp.y);
+                        }
+                        window.set_outer_position(PhysicalPosition::new(x, y));
                         window.set_inner_size(need);
                     }
                 } else if msg == "panel:close" {
@@ -250,6 +264,10 @@ fn run_window() {
                         window.set_inner_size(size);
                         window.set_outer_position(pos);
                     }
+                } else if let Some(title) = msg.strip_prefix("title:") {
+                    // Shown on the taskbar button.
+                    let title = title.trim();
+                    window.set_title(&if title.is_empty() { "Captions PiP".to_string() } else { format!("{title} – Captions PiP") });
                 } else if msg == "quit" {
                     *control_flow = ControlFlow::Exit;
                 }

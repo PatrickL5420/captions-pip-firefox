@@ -93,7 +93,7 @@ function pushAll() {
   if (fb !== sent.fallback) { sent.fallback = fb; post({ type: "fallback", lines: fallback }); }
   const status = !st || !st.videoId ? "Play a YouTube video" : track ? "" : "Waiting for captions: turn on CC in the player";
   if (status !== sent.status) { sent.status = status; post({ type: "status", text: status }); }
-  if (st) post({ type: "playback", time: st.time, paused: st.paused, rate: st.rate });
+  if (st) post({ type: "playback", time: st.time, paused: st.paused, rate: st.rate, duration: st.duration, title: st.title });
 }
 
 function openApp() {
@@ -132,7 +132,7 @@ function onAppMessage(m) {
   if (m?.type === "hello") { appVersion = String(m.version || ""); appPortable = !!m.portable; }
   else if (m?.type === "setting" && m.key in CPIP_DEFAULTS) cpipSettingsStore.save({ [m.key]: m.value });
   else if (m?.type === "reset") cpipSettingsStore.reset();
-  else if (m?.type === "control" && source != null) browser.tabs.sendMessage(source, { type: "control", ctl: m.ctl }).catch(() => {});
+  else if (m?.type === "control" && source != null) browser.tabs.sendMessage(source, { type: "control", ctl: m.ctl, at: m.at }).catch(() => {});
 }
 
 browser.storage.onChanged.addListener((changes, area) => {
@@ -150,7 +150,7 @@ browser.runtime.onMessage.addListener((msg, sender) => {
       if (tabId == null) return;
       const st = tabState(tabId);
       const videoChanged = st.videoId !== msg.videoId;
-      Object.assign(st, { videoId: msg.videoId, time: msg.time, paused: msg.paused, rate: msg.rate });
+      Object.assign(st, { videoId: msg.videoId, time: msg.time, paused: msg.paused, rate: msg.rate, duration: msg.duration || 0, title: msg.title || "" });
       if (videoChanged) st.fallback = [];
       // The app follows whichever tab started playing most recently.
       if (source == null || (!msg.paused && source !== tabId)) source = tabId;

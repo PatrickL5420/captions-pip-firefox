@@ -6,9 +6,10 @@
   const view = cpipCreateView(window, {
     transparent: true,
     onSetting: (key, value) => send(key === null ? { type: "reset" } : { type: "setting", key, value }),
-    onControl: (ctl) => send({ type: "control", ctl }),
+    onControl: (ctl, at) => send(at == null ? { type: "control", ctl } : { type: "control", ctl, at: Math.round(at) }),
     onPanel: (open) => ipc(open ? "panel:open" : "panel:close"),
-    panelButtons: [{ label: "Close captions window", onClick: () => ipc("quit") }],
+    onClose: () => ipc("quit"),
+    onTitle: (title) => ipc("title:" + title),
   });
   view.setStatus("Waiting for a YouTube video…");
 
@@ -32,7 +33,7 @@
     return v + hz;
   };
   const CURSORS = { n: "ns-resize", s: "ns-resize", e: "ew-resize", w: "ew-resize", ne: "nesw-resize", sw: "nesw-resize", nw: "nwse-resize", se: "nwse-resize" };
-  const interactive = (el) => el.closest("button, input, select, label, #panel");
+  const interactive = (el) => el.closest("button, input, select, label, #panel, #scrub");
 
   document.addEventListener("mousemove", (e) => {
     const dir = interactive(e.target) ? "" : edgeAt(e);
